@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { ForecastChart } from "@/components/ForecastChart";
 import { QrPanel } from "@/components/QrPanel";
@@ -36,6 +37,9 @@ export default function DashboardPage() {
   }
 
   const receivable = cf.invoices.reduce((t, i) => t + remaining(i), 0);
+  const toReview = cf.payment_requests.filter((r) => r.status === "needs_review");
+  const scheduled = cf.promises.filter((p) => p.status === "approved").reduce((t, p) => t + p.amount_vnd, 0);
+  const unscheduled = Math.max(receivable - scheduled, 0);
   const payable = cf.payables.filter((p) => p.status === "open").reduce((t, p) => t + p.amount_vnd, 0);
 
   return (
@@ -46,6 +50,16 @@ export default function DashboardPage() {
       </div>
       {USE_MOCKS && <div className="alert warn">Đang dùng API giả lập (mock). Mọi số liệu là dữ liệu giả lập.</div>}
       {error && <div className="alert err" role="alert">{error}</div>}
+      {toReview.length > 0 && (
+        <div className="alert err" role="alert">
+          Hàng chờ đối soát: {toReview.map((r) => `${r.reference} (${vnd(r.amount_vnd)}, ${r.invoice_id})`).join("; ")}. Tiền chưa được ghi nhận cho tới khi kiểm tra.
+        </div>
+      )}
+      {unscheduled > 0 && (
+        <div className="alert warn">
+          {vnd(unscheduled)} công nợ chưa có ngày hẹn đã duyệt nên chưa đưa vào dự báo. <Link href="/">Duyệt lời hẹn</Link> để làm rõ.
+        </div>
+      )}
 
       <div className="row" style={{ alignItems: "stretch" }}>
         <div className="card" style={{ flex: 1 }}><div className="muted">Số dư thực</div><h2>{vnd(cf.balance_vnd)}</h2></div>
