@@ -11,3 +11,4 @@ backend/data/
 *.sqlite3*
 uploads/
 generated_pdfs/
+CLAUDE.md
