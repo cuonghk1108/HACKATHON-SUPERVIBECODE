@@ -1,10 +1,4 @@
-/**
- * Frontend client for the FE01 API.
- * Endpoints: "API tối thiểu" in CashFlow_Guard_AI_Ke_hoach_trien_khai.pdf.
- * Extraction response: AI01 schema, docs/ai01/extract_response.schema.json.
- * Every other request/response shape is PROPOSED from the plan's table fields
- * (invoices, payment_promises, ...) and must be confirmed by Bách (BE02/BE03).
- */
+/** FastAPI ledger and forecast client. QR/reset are mock-only until BE04. */
 import type { PIIPreview } from "./ai01";
 import * as mock from "../mocks/db.ts";
 
@@ -52,7 +46,19 @@ export type Payable = { payable_id: string; description: string; due_on: string;
 export type LedgerEntry = { source_txn_id: string; recorded_on: string; direction: "in" | "out"; amount_vnd: number; invoice_id: string | null };
 export type PaymentRequest = { request_id: string; invoice_id: string; amount_vnd: number; reference: string; status: "pending" | "paid" | "needs_review" };
 export type ForecastPoint = { date: string; balance_vnd: number };
-export type Cashflow = {
+export type StockView = {
+  items?: Array<{sku:string; stock:number; reorder_point:number; order_qty:number; formula_explain:string}>;
+  warnings?: string[];
+  decision_advisory?: null | {
+    level: "critical_cash_conflict" | "cash_only" | "watch" | "ok";
+    after_full_vnd:number; after_first_vnd:number; funding_gap_vnd:number;
+    collect_first:string | null;
+    orders: Array<{sku:string;first_qty:number;later_qty:number;first_cost_vnd:number}>;
+  };
+};
+export type Cashflow = StockView & {
+  data_mode?: string;
+  pending_promises?: Array<{promise_id:string;bill_id:string;amount_vnd:number}>;
   as_of: string;
   balance_vnd: number;
   invoices: Invoice[];
@@ -72,7 +78,7 @@ export type ConfirmRequest = { invoice_id: string; amount_vnd: number; expected_
 
 export class ApiError extends Error {}
 
-async function call<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+async function call<T>(method: "GET" | "POST" | "PATCH", path: string, body?: unknown): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`${API_BASE}/api${path}`, {
@@ -129,12 +135,22 @@ export async function extractInvoice(file: File): Promise<InvoiceDraft> {
   return res.json();
 }
 
-export const confirmPromise = (req: ConfirmRequest): Promise<PaymentPromise> =>
-  USE_MOCKS ? mock.confirm(req) : call("POST", "/promises/confirm", req);
+export async function confirmPromise(req: ConfirmRequest): Promise<PaymentPromise> {
+  if (USE_MOCKS) return mock.confirm(req);
+  const saved = await call<{promise_id:string}>("POST", "/bills/" + encodeURIComponent(req.invoice_id) + "/promises", {
+    amount_vnd:req.amount_vnd, due_date:req.expected_on, source_message:req.evidence
+  });
+  return {...req,promise_id:saved.promise_id, version:1, status:"approved"};
+}
 
-export const getCashflow = (): Promise<Cashflow> => (USE_MOCKS ? mock.cashflow() : call("GET", "/cashflow"));
+export const reviewDue = (id:string, due_date:string) =>
+  call("PATCH", "/promises/" + encodeURIComponent(id), {due_date});
 
-export const runScenario = (req: ScenarioRequest): Promise<{ forecast: ForecastPoint[] }> =>
+const day = process.env.NEXT_PUBLIC_AS_OF;
+export const getCashflow = (): Promise<Cashflow> => USE_MOCKS ? mock.cashflow() :
+  call("GET", "/cashflow" + (day ? "?as_of=" + encodeURIComponent(day) : ""));
+
+export const runScenario = (req: ScenarioRequest & {as_of?:string}): Promise<StockView & {forecast:ForecastPoint[]}> =>
   USE_MOCKS ? mock.scenario(req) : call("POST", "/cashflow/scenarios", req);
 
 export const createPaymentRequest = (req: PaymentRequestCreate): Promise<PaymentRequest> =>

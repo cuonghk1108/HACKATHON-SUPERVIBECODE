@@ -10,15 +10,10 @@ from ..services.forecast import forecast_cashflow, compute_inventory_metrics, bu
 router = APIRouter(prefix="/api", tags=["AI03"])
 
 
-def snapshot(as_of: date | None = None):
-    return read_state(as_of, False)
-
-
-def read_state(as_of, include_inventory):
+def read_state(anchor):
     from ..services.stock_reader import read_inventory
 
     db = connect()
-    anchor = as_of or datetime.now(timezone(timedelta(hours=7))).date()
     try:
         db.execute("BEGIN")
         account = db.execute("SELECT balance_vnd FROM accounts WHERE id=1").fetchone()
@@ -26,8 +21,7 @@ def read_state(as_of, include_inventory):
             raise HTTPException(409, "Chưa có số dư tài khoản.")
         balance = account[0]
         mode = db.execute("SELECT mode FROM ai03_schema WHERE version=1").fetchone()[0]
-        if include_inventory:
-            items, stock_warnings = read_inventory(db, anchor)
+        items, stock_warnings = read_inventory(db, anchor)
         bills = [dict(row) for row in db.execute("SELECT * FROM bills ORDER BY bill_id")]
         schedule = [dict(row) for row in db.execute(
             "SELECT promise_id, bill_id, amount_vnd, due_date, status FROM promises "
@@ -48,23 +42,27 @@ def read_state(as_of, include_inventory):
                 warnings.append(f"{key} chưa có hạn trả, chưa tính vào dự báo.")
             payables.append(dict(payable_id=key, description=row["title"], amount_vnd=amount,
                                  due_on=row["due_date"] or "", status="paid" if paid else "open"))
+    pending = []
     for row in schedule:
         key = row["bill_id"]
+        if row["status"] == "pending_review" and remaining.get(key):
+            pending.append(row)
         if row["status"] != "scheduled" or not row["due_date"] or not remaining.get(key):
             continue
         amount = min(row["amount_vnd"], remaining[key])
         remaining[key] -= amount
         promises.append(dict(invoice_id=key, promise_id=row["promise_id"], amount_vnd=amount,
                              expected_on=row["due_date"], status="approved", version=1, evidence=""))
-    state = dict(data_mode=mode, balance_vnd=balance, invoices=invoices, promises=promises, payables=payables,
+    state = dict(pending_promises=pending, data_mode=mode, balance_vnd=balance, invoices=invoices, promises=promises, payables=payables,
                 warnings=warnings, ledger=[], payment_requests=[])
-    return (state, items, stock_warnings) if include_inventory else state
+    return state, items, stock_warnings
 
 
-def calculate(state, as_of, promise_id, delay_days):
+def calculate(as_of, promise_id, delay_days):
     anchor = as_of or datetime.now(timezone(timedelta(hours=7))).date()
     if anchor.year >= 9999:
         raise HTTPException(422, "Ngày quá xa.")
+    state, items, warnings = read_state(anchor)
     if delay_days and not promise_id:
         raise HTTPException(422, "Chọn lời hẹn trước khi mô phỏng.")
     if promise_id and not any(p["promise_id"] == promise_id and p["expected_on"] > anchor.isoformat()
@@ -73,14 +71,18 @@ def calculate(state, as_of, promise_id, delay_days):
     args = (anchor, state["balance_vnd"], state["promises"], state["payables"])
     base = forecast_cashflow(*args)
     result = forecast_cashflow(*args, {promise_id: delay_days}) if delay_days else base
-    return dict(**state, as_of=anchor.isoformat(), baseline=base, **result)
+    metrics = [compute_inventory_metrics(anchor, **item) for item in items]
+    state["warnings"].extend(warnings)
+    advisory = None if state["warnings"] else build_decision_advisory(result, metrics)
+    return dict(**state, as_of=anchor.isoformat(), baseline=base, **result,
+                inventory_source="sqlite", items=metrics, decision_advisory=advisory)
 
 
 @router.get("/forecast/cashflow")
 @router.get("/cashflow")
 def cashflow(as_of: date | None = None, promise_id: str | None = None,
-             delay_days: int = Query(0, ge=0, le=365), state=Depends(snapshot)):
-    return calculate(state, as_of, promise_id, delay_days)
+             delay_days: int = Query(0, ge=0, le=365)):
+    return calculate(as_of, promise_id, delay_days)
 
 
 class Scenario(BaseModel):
@@ -90,18 +92,13 @@ class Scenario(BaseModel):
 
 
 @router.post("/cashflow/scenarios")
-def scenario(body: Scenario, state=Depends(snapshot)):
-    return calculate(state, body.as_of, body.promise_id, body.delay_days)
+def scenario(body: Scenario):
+    return calculate(body.as_of, body.promise_id, body.delay_days)
 
 
 @router.get("/forecast/inventory")
-def inventory(as_of: date | None = None, promise_id: str | None = None,
-              delay_days: int = Query(0, ge=0, le=365)):
-    anchor = as_of or datetime.now(timezone(timedelta(hours=7))).date()
-    state, items, warnings = read_state(anchor, True)
-    cash = calculate(state, anchor, promise_id, delay_days)
-    metrics = [compute_inventory_metrics(anchor, **item) for item in items]
-    advisory = build_decision_advisory(cash, metrics) if not warnings and not cash["warnings"] else None
-    return dict(as_of=cash["as_of"], inventory_source="sqlite", data_mode=state["data_mode"],
-                items=metrics, minimum_vnd=cash["minimum_vnd"],
-                warnings=cash["warnings"] + warnings, decision_advisory=advisory)
+def inventory(cash=Depends(cashflow)):
+    return {key: cash[key] for key in (
+        "as_of", "inventory_source", "data_mode", "items", "minimum_vnd",
+        "warnings", "decision_advisory"
+    )}

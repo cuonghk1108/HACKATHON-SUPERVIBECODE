@@ -25,6 +25,20 @@ class Integration(unittest.TestCase):
         self.assertEqual(r.status_code, 200, r.text)
         return r.json()
 
+    def test_dashboard_contract(self):
+        path = "/api/cashflow?as_of=2026-12-10"
+        base = self.client.get(path).json()
+        self.assertEqual(base["items"], self.inventory()["items"])
+        self.assertEqual(base["pending_promises"][0]["promise_id"], "PROM-002")
+        self.assertNotIn("source_message", str(base))
+        sim = self.client.post("/api/cashflow/scenarios", json={
+            "as_of": base["as_of"], "promise_id": "PROM-001", "delay_days": 3
+        }).json()
+        self.assertEqual(sim["decision_advisory"]["after_full_vnd"], -44_400_000)
+        self.assertEqual(self.client.get(path).json(), base)
+        self.client.patch("/api/promises/PROM-002", json={"due_date":"2026-12-12"})
+        self.assertEqual(self.client.get(path).json()["pending_promises"], [])
+
     def test_no_seed_on_reopen(self):
         self.inventory()
         with closing(connect()) as db:

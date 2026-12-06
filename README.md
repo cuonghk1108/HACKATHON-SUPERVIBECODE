@@ -57,7 +57,9 @@ npm ci
 npm run dev
 ```
 
-Mở http://localhost:3000 và http://127.0.0.1:8000/docs. Cấu hình mẫu bật cả NEXT_PUBLIC_USE_MOCKS và NEXT_PUBLIC_USE_AI02. Frontend gọi FastAPI cho AI01/02, còn sổ công nợ và QR dùng dữ liệu mẫu. Nếu đã có .env.local, đặt cả hai biến thành true và NEXT_PUBLIC_API_BASE=http://127.0.0.1:8000 rồi khởi động lại Next.js.
+Mở http://localhost:3000/dashboard và http://127.0.0.1:8000/docs. Để dùng chung sổ mẫu, chạy backend bằng lệnh AI03 ở đầu tài liệu. Chỉ cần một tiến trình FastAPI. Khi đã có frontend/.env.local, đồng bộ bốn biến theo frontend/.env.example rồi khởi động lại Next.js. Nếu không có .env.local, giao diện mặc định chạy mock.
+
+Trên dashboard, chọn PROM-001 (20 triệu ngày 11/12), thử trễ 3 ngày và kiểm tra đáy quỹ sau nhập đủ là −44,4 triệu. Tắt mô phỏng, duyệt ngày 12/12 cho PROM-002 và kiểm tra đáy quỹ cơ sở tăng lên 15 triệu. Bước duyệt ghi vào sổ SQLite. INV-001 trong sổ mẫu đã phân bổ đủ 45 triệu gồm cả 25 triệu chờ duyệt. Để thử lưu lời hẹn mới, tạo hóa đơn khác bằng POST /api/bills trong Swagger với hướng receivable, sau đó tải lại trang duyệt. QR và đặt lại demo chỉ dùng trong chế độ mô phỏng.
 
 ## Ledger backend · FastAPI + SQLite
 

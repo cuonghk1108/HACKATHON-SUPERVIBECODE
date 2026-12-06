@@ -26,7 +26,11 @@ Các biến được đọc lúc build. Xem [hướng dẫn AI02](../README.md) 
 
 Khi bật mock, mọi màn hình có dải cảnh báo "API giả lập". Dữ liệu mock lưu trong `localStorage` và trở về trạng thái sạch bằng nút **Đặt lại demo**.
 
-## Kịch bản demo và số phải thấy (từ dữ liệu sạch)
+## Chạy với SQLite
+
+Sao chép .env.example thành .env.local trước khi build. Bật FastAPI theo mục AI03 của README gốc. NEXT_PUBLIC_AS_OF=2026-12-10 dùng cho sổ demo, bỏ trống khi dùng ngày hiện tại. Giao diện SQLite không gọi API QR, webhook hoặc reset. Dashboard cho phép duyệt ngày của khoản chờ, xem kho và kiểm tra mức thiếu tiền sau khi tách đơn.
+
+## Kịch bản demo chỉ dùng mock (NEXT_PUBLIC_USE_MOCKS=true, NEXT_PUBLIC_USE_AI02=false)
 
 1. `/`: bấm **Trích xuất lời hẹn** với tin mẫu M05. Hai khoản hiện ra: 20.000.000 ₫ ngày 11/12/2026, và 25.000.000 ₫ chưa rõ ngày (Chờ xác nhận). Bấm **Xác nhận** khoản 20 triệu.
 2. `/dashboard`: số dư 30.000.000 ₫, công nợ 45.000.000 ₫, cần làm rõ 25.000.000 ₫. Dự báo đúng hẹn thiếu 10.000.000 ₫ ngày 12/12/2026.
@@ -42,11 +46,7 @@ Khi bật mock, mọi màn hình có dải cảnh báo "API giả lập". Dữ l
 |---|---|---|
 | `POST /api/promises/extract` | Tin nhắn, mã hóa đơn, dư nợ và thời điểm gửi | AI02 |
 | `POST /api/inbound-docs/extract` | multipart, trường file | AI02 |
-| `POST /api/promises/confirm` `{invoice_id, amount_vnd, expected_on, evidence}` → payment_promise | **Đề xuất** từ bảng `payment_promises` | Chờ BE02 xác nhận |
-| `GET /api/cashflow` → `{as_of, balance_vnd, invoices, promises, payables, ledger, payment_requests, forecast}` | **Đề xuất** | Chờ BE02/AI03 |
-| `POST /api/cashflow/scenarios` `{promise_id, delay_days}` → `{forecast}` | **Đề xuất** | Chờ AI03 |
-| `POST /api/payment-requests` `{invoice_id, amount_vnd}` → payment_request | **Đề xuất** từ bảng `payment_requests` | Chờ BE03 |
-| `POST /api/payments/webhook` `{transaction_id, reference, amount_vnd}` → `{result}` | **Đề xuất** | Chờ BE03 |
-| `POST /api/demo/reset` | **Không có trong FE01** | Chờ BE04 |
-
-Khi backend chốt khác đề xuất, chỉ cần sửa `src/lib/api.ts` (và mock nếu muốn giữ chế độ offline).
+| POST /api/bills/{bill_id}/promises | amount_vnd, due_date, source_message | Ghi lịch thu |
+| PATCH /api/promises/{promise_id} | due_date | Duyệt lịch chờ |
+| GET /api/cashflow | as_of | Sổ, khoản chờ, dự báo, kho, cảnh báo |
+| POST /api/cashflow/scenarios | as_of, promise_id, delay_days | Mô phỏng cùng ngày mốc, không ghi sổ |

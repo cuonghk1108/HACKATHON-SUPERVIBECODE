@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { runScenario, type ForecastPoint, type PaymentPromise } from "@/lib/api";
+import { runScenario, type ForecastPoint, type StockView, type PaymentPromise } from "@/lib/api";
 import { dmy, vnd } from "@/lib/format";
 
 const lowest = (f: ForecastPoint[]) => f.reduce((m, p) => (p.balance_vnd < m.balance_vnd ? p : m), f[0]);
@@ -17,8 +17,9 @@ function Shortfall({ label, f }: { label: string; f: ForecastPoint[] }) {
 }
 
 /** Baseline forecast vs. one approved promise paid late (what-if). */
-export function ForecastChart({ forecast, promises }: { forecast: ForecastPoint[]; promises: PaymentPromise[] }) {
-  const approved = promises.filter((p) => p.status === "approved");
+export function ForecastChart({forecast, promises, stock}: {forecast:ForecastPoint[]; promises:PaymentPromise[]; stock:StockView}) {
+  const anchor = forecast[0]?.date;
+  const approved = promises.filter((p) => p.status === "approved" && p.expected_on > anchor);
   const [promiseId, setPromiseId] = useState("");
   const [delay, setDelay] = useState(3);
   const [late, setLate] = useState<ForecastPoint[] | null>(null);
@@ -26,19 +27,25 @@ export function ForecastChart({ forecast, promises }: { forecast: ForecastPoint[
   const [error, setError] = useState("");
   const selected = approved.find((p) => p.promise_id === promiseId) ? promiseId : "";
 
+  const [scenario, setScenario] = useState<StockView | null>(null);
   useEffect(() => {
-    if (!selected) return setLate(null);
-    setLoading(true);
+    let active = true;
+    setLate(null);
+    setScenario(null);
     setError("");
-    runScenario({ promise_id: selected, delay_days: delay })
-      .then((r) => setLate(r.forecast))
-      .catch((e) => {
-        setLate(null);
-        setError(`Không tính được kịch bản trả chậm: ${(e as Error).message}`);
+    setLoading(Boolean(selected));
+    if (!selected) return;
+    runScenario({ promise_id: selected, delay_days: delay, as_of: anchor })
+      .then((r) => {
+        if (active) { setLate(r.forecast); setScenario(r); }
       })
-      .finally(() => setLoading(false));
-  }, [selected, delay, forecast]);
+      .catch((e) => { if (active) setError((e as Error).message); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [selected, delay, forecast, anchor]);
 
+  const view = scenario ?? stock;
+  const advice = view.decision_advisory;
   const data = forecast.map((p, i) => ({ date: dmy(p.date).slice(0, 5), baseline: p.balance_vnd, late: late?.[i]?.balance_vnd }));
 
   return (
@@ -56,7 +63,7 @@ export function ForecastChart({ forecast, promises }: { forecast: ForecastPoint[
         </label>
         <label>
           Trễ (ngày)
-          <input type="number" min={1} max={30} value={delay} onChange={(e) => setDelay(Math.max(1, Number(e.target.value) || 1))} style={{ width: 80 }} />
+          <input type="number" min={1} max={30} value={delay} onChange={(e) => setDelay(Math.min(30, Math.max(1, Math.trunc(Number(e.target.value)) || 1)))} style={{ width: 80 }} />
         </label>
         {loading && <span className="muted">Đang tính kịch bản…</span>}
       </div>
@@ -80,6 +87,20 @@ export function ForecastChart({ forecast, promises }: { forecast: ForecastPoint[
         {late && <Shortfall label="Trả chậm" f={late} />}
       </div>
       <p className="muted">Chỉ tính lời hẹn đã duyệt, giới hạn theo số còn nợ. Tiền đã về không được cộng lại vào dự báo.</p>
+      {view.items && <>
+        <h2>Kho và dòng tiền · {scenario ? "Trễ " + delay + " ngày" : "Đúng hẹn"}</h2>
+        {view.warnings?.map((w) => <p key={w} className="alert warn">{w}</p>)}
+        {view.items.map((item) => <details key={item.sku}>
+          <summary>{item.sku} · Tồn {item.stock} · Ngưỡng đặt {item.reorder_point} · {advice ? "Đề xuất " + item.order_qty : "Cần kiểm tra dữ liệu"}</summary>
+          <p>{item.formula_explain}</p>
+        </details>)}
+        {advice && <div className={advice.funding_gap_vnd ? "alert err" : "alert warn"}>
+          <strong>{advice.orders.length ? "Đáy quỹ nếu nhập đủ" : "Đáy quỹ 7 ngày"} {vnd(advice.after_full_vnd)}</strong>
+          {advice.collect_first && <p>Ưu tiên đối chiếu khoản thu {advice.collect_first}.</p>}
+          {advice.orders.map(o => <p key={o.sku}>{o.sku} · Đợt đầu {o.first_qty} thùng ({vnd(o.first_cost_vnd)}), còn {o.later_qty} thùng.</p>)}
+          {advice.funding_gap_vnd > 0 && <p>{advice.orders.length ? "Sau đợt đầu vẫn thiếu" : "Quỹ thiếu"} {vnd(advice.funding_gap_vnd)}.</p>}
+        </div>}
+      </>}
     </div>
   );
 }

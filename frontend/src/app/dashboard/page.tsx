@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { ForecastChart } from "@/components/ForecastChart";
 import { QrPanel } from "@/components/QrPanel";
-import { getCashflow, remaining, resetDemo, USE_MOCKS, type Cashflow } from "@/lib/api";
+import { reviewDue, getCashflow, remaining, resetDemo, USE_MOCKS, type Cashflow } from "@/lib/api";
 import { dmy, vnd } from "@/lib/format";
 
 export default function DashboardPage() {
@@ -46,8 +46,18 @@ export default function DashboardPage() {
     <>
       <div className="row" style={{ justifyContent: "space-between" }}>
         <h1>Dòng tiền ngày {dmy(cf.as_of)}</h1>
-        <button className="secondary" onClick={onReset}>Đặt lại demo</button>
+        {USE_MOCKS ? <button className="secondary" onClick={onReset}>Đặt lại demo</button> : <button onClick={refresh}>Cập nhật sổ</button>}
       </div>
+      {!USE_MOCKS && <p className="muted">SQLite · {cf.data_mode === "demo" ? "Sổ mẫu" : "Sổ hiện tại"} · QR và sao kê chưa kết nối.</p>}
+      {cf.pending_promises?.map(p => <form key={p.promise_id} className="card row" onSubmit={async e => {
+        e.preventDefault();
+        const day = String(new FormData(e.currentTarget).get("day"));
+        try { await reviewDue(p.promise_id, day); await refresh(); }
+        catch (err) { setError((err as Error).message); }
+      }}>
+        <label>{p.bill_id} · {vnd(p.amount_vnd)} · Ngày thu <input type="date" name="day" required /></label>
+        <button type="submit">Duyệt ngày hẹn</button>
+      </form>)}
       {USE_MOCKS && <div className="alert warn">Đang dùng API giả lập (mock). Mọi số liệu là dữ liệu giả lập.</div>}
       {error && <div className="alert err" role="alert">{error}</div>}
       {toReview.length > 0 && (
@@ -67,7 +77,7 @@ export default function DashboardPage() {
         <div className="card" style={{ flex: 1 }}><div className="muted">Khoản phải trả chưa trả</div><h2>{vnd(payable)}</h2></div>
       </div>
 
-      <ForecastChart forecast={cf.forecast} promises={cf.promises} />
+      <ForecastChart stock={cf} forecast={cf.forecast} promises={cf.promises} />
 
       <div className="card">
         <h2>Công nợ phải thu</h2>
@@ -103,7 +113,7 @@ export default function DashboardPage() {
         )}
       </div>
 
-      <QrPanel cf={cf} onChange={refresh} />
+      {USE_MOCKS && <QrPanel cf={cf} onChange={refresh} />}
 
       <div className="card">
         <h2>Khoản phải trả</h2>
@@ -118,7 +128,7 @@ export default function DashboardPage() {
 
       <div className="card">
         <h2>Sao kê</h2>
-        {cf.ledger.length === 0 ? (
+        {!USE_MOCKS ? <p className="muted">Chưa có kết nối sao kê.</p> : cf.ledger.length === 0 ? (
           <p className="muted">Chưa có giao dịch.</p>
         ) : (
           <table>
