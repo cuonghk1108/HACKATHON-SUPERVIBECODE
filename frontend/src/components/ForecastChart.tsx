@@ -1,0 +1,85 @@
+"use client";
+import { useEffect, useState } from "react";
+import { CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { runScenario, type ForecastPoint, type PaymentPromise } from "@/lib/api";
+import { dmy, vnd } from "@/lib/format";
+
+const lowest = (f: ForecastPoint[]) => f.reduce((m, p) => (p.balance_vnd < m.balance_vnd ? p : m), f[0]);
+
+function Shortfall({ label, f }: { label: string; f: ForecastPoint[] }) {
+  const low = f.length ? lowest(f) : null;
+  if (!low) return null;
+  return low.balance_vnd < 0 ? (
+    <span className="badge err">{label}: thiếu {vnd(-low.balance_vnd)} ngày {dmy(low.date)}</span>
+  ) : (
+    <span className="badge ok">{label}: không thiếu tiền</span>
+  );
+}
+
+/** Baseline forecast vs. one approved promise paid late (what-if). */
+export function ForecastChart({ forecast, promises }: { forecast: ForecastPoint[]; promises: PaymentPromise[] }) {
+  const approved = promises.filter((p) => p.status === "approved");
+  const [promiseId, setPromiseId] = useState("");
+  const [delay, setDelay] = useState(3);
+  const [late, setLate] = useState<ForecastPoint[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const selected = approved.find((p) => p.promise_id === promiseId) ? promiseId : "";
+
+  useEffect(() => {
+    if (!selected) return setLate(null);
+    setLoading(true);
+    setError("");
+    runScenario({ promise_id: selected, delay_days: delay })
+      .then((r) => setLate(r.forecast))
+      .catch((e) => {
+        setLate(null);
+        setError(`Không tính được kịch bản trả chậm: ${(e as Error).message}`);
+      })
+      .finally(() => setLoading(false));
+  }, [selected, delay, forecast]);
+
+  const data = forecast.map((p, i) => ({ date: dmy(p.date).slice(0, 5), baseline: p.balance_vnd, late: late?.[i]?.balance_vnd }));
+
+  return (
+    <div className="card">
+      <h2>Dự báo số dư 7 ngày</h2>
+      <div className="row" style={{ marginBottom: 12 }}>
+        <label>
+          What-if: khách trả chậm
+          <select value={selected} onChange={(e) => setPromiseId(e.target.value)} disabled={!approved.length}>
+            <option value="">{approved.length ? "Không áp dụng" : "Chưa có lời hẹn đã duyệt"}</option>
+            {approved.map((p) => (
+              <option key={p.promise_id} value={p.promise_id}>{vnd(p.amount_vnd)} hẹn {dmy(p.expected_on)}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Trễ (ngày)
+          <input type="number" min={1} max={30} value={delay} onChange={(e) => setDelay(Math.max(1, Number(e.target.value) || 1))} style={{ width: 80 }} />
+        </label>
+        {loading && <span className="muted">Đang tính kịch bản…</span>}
+      </div>
+      {error && <div className="alert err" role="alert">{error}</div>}
+      <div style={{ width: "100%", height: 280 }}>
+        <ResponsiveContainer>
+          <LineChart data={data} margin={{ left: 24, right: 16, top: 8 }}>
+            <CartesianGrid stroke="#e6ebf0" />
+            <XAxis dataKey="date" />
+            <YAxis tickFormatter={(v: number) => `${v / 1_000_000}tr`} />
+            <Tooltip formatter={(v) => vnd(Number(v))} />
+            <Legend />
+            <ReferenceLine y={0} stroke="#a01d17" strokeDasharray="4 4" />
+            <Line name="Đúng hẹn" dataKey="baseline" stroke="#1d5fbf" strokeWidth={2} isAnimationActive={false} />
+            {late && <Line name={`Trả chậm ${delay} ngày`} dataKey="late" stroke="#c2410c" strokeWidth={2} strokeDasharray="6 3" isAnimationActive={false} />}
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
+      <div className="row">
+        <Shortfall label="Đúng hẹn" f={forecast} />
+        {late && <Shortfall label="Trả chậm" f={late} />}
+      </div>
+      <p className="muted">Chỉ tính lời hẹn đã duyệt, giới hạn theo số còn nợ. Tiền đã về không được cộng lại vào dự báo.</p>
+    </div>
+  );
+}

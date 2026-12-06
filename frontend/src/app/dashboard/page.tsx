@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import { ForecastChart } from "@/components/ForecastChart";
 import { getCashflow, remaining, USE_MOCKS, type Cashflow } from "@/lib/api";
 import { dmy, vnd } from "@/lib/format";
 
@@ -37,6 +38,8 @@ export default function DashboardPage() {
         <div className="card" style={{ flex: 1 }}><div className="muted">Công nợ phải thu còn lại</div><h2>{vnd(receivable)}</h2></div>
         <div className="card" style={{ flex: 1 }}><div className="muted">Khoản phải trả chưa trả</div><h2>{vnd(payable)}</h2></div>
       </div>
+
+      <ForecastChart forecast={cf.forecast} promises={cf.promises} />
 
       <div className="card">
         <h2>Công nợ phải thu</h2>
