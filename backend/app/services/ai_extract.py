@@ -41,7 +41,7 @@ REST = re.compile(r"\b(còn lại|phần dư|hết phần còn nợ|toàn bộ|h
 AMBIGUOUS = re.compile(r"tuần sau|tuần tới|cuối tháng|đầu tháng|ít hôm|vài (?:hôm|ngày)|khi nào|khi xoay", re.I)
 CONDITIONAL = re.compile(r"\b(nếu|miễn là|tùy|phụ thuộc|có thể|dự kiến|cố gắng)\b|có tiền về thì", re.I)
 RESCHEDULE = re.compile(r"\b(lùi|dời|đổi lịch|đổi hẹn|sửa lịch|ngày mới)\b", re.I)
-NON_PAYMENT = re.compile(r"thiếu hàng|thiếu \d+ thùng|tranh chấp|tạm giữ|chưa thanh toán|hủy hẹn|hủy lịch|thu hồi lời hẹn|không (?:trả|chuyển|thanh toán)|đã (?:trả|chuyển|gửi|thanh toán)|vừa (?:ck|chuyển)|quét qr|sai hóa đơn", re.I)
+NON_PAYMENT = re.compile(r"thiếu hàng|thiếu \d+ thùng|tranh chấp|tạm giữ|chưa thanh toán|hủy hẹn|hủy lịch|thu hồi lời hẹn|không (?:trả|chuyển|thanh toán)|đã (?:trả|chuyển|gửi|thanh toán)|vừa (?:ck|chuyển|gửi)|quét qr|sai hóa đơn", re.I)
 INTENT = re.compile(r"\b(trả|gửi|chuyển|ck|thanh toán|hẹn|phần dư|còn lại|công nợ)\b", re.I)
 WEEKDAYS = ("thứ hai", "thứ ba", "thứ tư", "thứ năm", "thứ sáu", "thứ bảy", "chủ nhật")
 DATE = re.compile(r"(?<!\d)(\d{1,2})[/-](\d{1,2})(?:[/-](\d{4}|\d{2}))?(?!\d)")
@@ -106,7 +106,7 @@ def parse_day(quote, anchor):
 
 
 def local_candidates(text, anchor):
-    if not INTENT.search(text):
+    if not (INTENT.search(text) or RESCHEDULE.search(text)):
         return []
     clauses = [text] if RESCHEDULE.search(text) else re.split(
         r"[;\n]+|,(?!\d)|\s+(?:rồi|sau đó)\s+", text, flags=re.I

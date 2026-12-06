@@ -44,6 +44,15 @@ Mở http://localhost:3000 và http://127.0.0.1:8000/docs. Cấu hình mẫu b�
 - Trước khi triển khai thật, backend cần xác thực người dùng, thay danh bạ demo và lấy dư nợ theo quyền truy cập từ cơ sở dữ liệu. AI02 chỉ trả bản nháp. BE03 phụ trách duyệt, lưu và cập nhật sổ. Điểm 0,85 của quy tắc cục bộ là giá trị quy ước, chưa được hiệu chuẩn.
 - Chạy `python -m unittest discover -s tests` và `node --test frontend/src/mocks/db.test.ts` tại thư mục gốc. Kiểm thử dùng 20 ca tham chiếu và phản hồi Vision mô phỏng. Cần đánh giá riêng trên hóa đơn thật trước khi dùng cho nghiệp vụ.
 
+### Chạy lại 3.136 tình huống
+
+Từ thư mục gốc, chạy `python scripts/check_ai02.py`. Chương trình chạy cục bộ với dữ liệu giả lập, ghi đè `AI02_3136.csv` và trả mã thoát 1 nếu có sai lệch hoặc thiếu ca.
+
+- 1.536 ca AI01 chỉ đối chiếu nội dung sau khi che thông tin cá nhân.
+- 1.600 ca AI02 gồm 16 nhóm, mỗi nhóm 100 biến thể. Kiểm tra số tiền, ngày, trạng thái, cờ cần duyệt hoặc mã lỗi. Hai nhóm “Dời khoản” và “Vừa gửi” dùng để kiểm tra lại lỗi đã sửa.
+
+Đây là bộ kiểm thử hồi quy trên các mẫu đã biết. Kết quả không đo độ chính xác trên tin nhắn thực tế hay khả năng đọc ảnh của Vision.
+
 ## AI01 · Lọc thông tin cá nhân
 
 AI01 tạo bản xem trước của tin nhắn thu nợ. Backend che tên, số điện thoại, email và số tài khoản theo ngữ cảnh. Frontend nhận văn bản đã che và danh sách thẻ, giữ nguyên tiền và ngày để chủ cửa hàng kiểm tra trước khi trích lời hẹn.
