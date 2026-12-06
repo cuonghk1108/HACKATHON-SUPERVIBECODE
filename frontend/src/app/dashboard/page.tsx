@@ -1,0 +1,102 @@
+"use client";
+import { useCallback, useEffect, useState } from "react";
+import { getCashflow, remaining, USE_MOCKS, type Cashflow } from "@/lib/api";
+import { dmy, vnd } from "@/lib/format";
+
+export default function DashboardPage() {
+  const [cf, setCf] = useState<Cashflow | null>(null);
+  const [error, setError] = useState("");
+
+  const refresh = useCallback(
+    () =>
+      getCashflow()
+        .then((c) => {
+          setCf(c);
+          setError("");
+        })
+        .catch((e) => setError(`Không tải được dòng tiền: ${(e as Error).message}`)),
+    [],
+  );
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  if (!cf) return error ? <div className="alert err" role="alert">{error}</div> : <p className="muted">Đang tải dòng tiền…</p>;
+
+  const receivable = cf.invoices.reduce((t, i) => t + remaining(i), 0);
+  const payable = cf.payables.filter((p) => p.status === "open").reduce((t, p) => t + p.amount_vnd, 0);
+
+  return (
+    <>
+      <h1>Dòng tiền ngày {dmy(cf.as_of)}</h1>
+      {USE_MOCKS && <div className="alert warn">Đang dùng API giả lập (mock). Mọi số liệu là dữ liệu giả lập.</div>}
+      {error && <div className="alert err" role="alert">{error}</div>}
+
+      <div className="row" style={{ alignItems: "stretch" }}>
+        <div className="card" style={{ flex: 1 }}><div className="muted">Số dư thực</div><h2>{vnd(cf.balance_vnd)}</h2></div>
+        <div className="card" style={{ flex: 1 }}><div className="muted">Công nợ phải thu còn lại</div><h2>{vnd(receivable)}</h2></div>
+        <div className="card" style={{ flex: 1 }}><div className="muted">Khoản phải trả chưa trả</div><h2>{vnd(payable)}</h2></div>
+      </div>
+
+      <div className="card">
+        <h2>Công nợ phải thu</h2>
+        <table>
+          <thead><tr><th>Hóa đơn</th><th>Khách</th><th className="num">Tổng</th><th className="num">Đã nhận</th><th className="num">Còn lại</th><th className="num">Đã hẹn</th><th className="num">Cần làm rõ</th><th>Hạn</th></tr></thead>
+          <tbody>
+            {cf.invoices.map((i) => {
+              const promised = cf.promises.filter((p) => p.invoice_id === i.invoice_id && p.status === "approved").reduce((t, p) => t + p.amount_vnd, 0);
+              const unclear = Math.max(remaining(i) - promised, 0);
+              return (
+                <tr key={i.invoice_id}>
+                  <td>
+                    {i.invoice_id}{" "}
+                    {i.received_vnd > 0 && remaining(i) > 0 && <span className="badge warn">Đã trả một phần</span>}
+                    {remaining(i) === 0 && <span className="badge ok">Đã thu đủ</span>}
+                  </td>
+                  <td>{i.customer_id}</td>
+                  <td className="num">{vnd(i.total_vnd)}</td>
+                  <td className="num">{vnd(i.received_vnd)}</td>
+                  <td className="num"><strong>{vnd(remaining(i))}</strong></td>
+                  <td className="num">{vnd(promised)}</td>
+                  <td className="num">{unclear > 0 ? <span className="badge warn">{vnd(unclear)}</span> : "0 ₫"}</td>
+                  <td>{dmy(i.due_on)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {cf.promises.some((p) => p.status === "approved") && (
+          <p className="muted">
+            Lịch hẹn đã duyệt: {cf.promises.filter((p) => p.status === "approved").map((p) => `${vnd(p.amount_vnd)} ngày ${dmy(p.expected_on)} (${p.invoice_id})`).join("; ")}
+          </p>
+        )}
+      </div>
+
+      <div className="card">
+        <h2>Khoản phải trả</h2>
+        <table>
+          <tbody>
+            {cf.payables.map((p) => (
+              <tr key={p.payable_id}><td>{p.description}</td><td>{dmy(p.due_on)}</td><td className="num">{vnd(p.amount_vnd)}</td><td>{p.status === "open" ? "Chưa trả" : "Đã trả"}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="card">
+        <h2>Sao kê</h2>
+        {cf.ledger.length === 0 ? (
+          <p className="muted">Chưa có giao dịch.</p>
+        ) : (
+          <table>
+            <tbody>
+              {cf.ledger.map((l) => (
+                <tr key={l.source_txn_id}><td>{dmy(l.recorded_on)}</td><td>{l.source_txn_id}</td><td>{l.invoice_id ?? ""}</td><td className="num">{l.direction === "in" ? "+" : "−"}{vnd(l.amount_vnd)}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </>
+  );
+}

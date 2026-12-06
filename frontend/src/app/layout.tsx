@@ -12,6 +12,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <strong>CashFlow Guard AI</strong>
           <nav>
             <Link href="/">Duyệt lời hẹn</Link>
+            <Link href="/dashboard">Dòng tiền và công nợ</Link>
           </nav>
           <span className="badge warn">Dữ liệu giả lập</span>
         </header>
