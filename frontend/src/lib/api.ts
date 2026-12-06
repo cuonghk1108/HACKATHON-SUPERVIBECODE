@@ -60,6 +60,8 @@ export type Cashflow = {
   payment_requests: PaymentRequest[];
   forecast: ForecastPoint[];
 };
+/** What-if: one approved promise arrives delay_days later. */
+export type ScenarioRequest = { promise_id: string; delay_days: number };
 export type ConfirmRequest = { invoice_id: string; amount_vnd: number; expected_on: string; evidence: string };
 
 export class ApiError extends Error {}
@@ -90,6 +92,9 @@ export const confirmPromise = (req: ConfirmRequest): Promise<PaymentPromise> =>
   USE_MOCKS ? mock.confirm(req) : call("POST", "/promises/confirm", req);
 
 export const getCashflow = (): Promise<Cashflow> => (USE_MOCKS ? mock.cashflow() : call("GET", "/cashflow"));
+
+export const runScenario = (req: ScenarioRequest): Promise<{ forecast: ForecastPoint[] }> =>
+  USE_MOCKS ? mock.scenario(req) : call("POST", "/cashflow/scenarios", req);
 
 /** Remaining receivable of an invoice. */
 export const remaining = (inv: Invoice) => inv.total_vnd - inv.received_vnd;

@@ -3,7 +3,7 @@
  * Switched off with NEXT_PUBLIC_USE_MOCKS=false (see src/lib/api.ts).
  * State lives in localStorage so the demo survives a page reload.
  */
-import type { Cashflow, ConfirmRequest, ExtractResponse, PaymentPromise } from "../lib/api.ts";
+import type { Cashflow, ConfirmRequest, ExtractResponse, ForecastPoint, PaymentPromise, ScenarioRequest } from "../lib/api.ts";
 
 export class MockError extends Error {}
 
@@ -95,8 +95,39 @@ export async function confirm(req: ConfirmRequest) {
   return later(p);
 }
 
+const shift = (iso: string, days: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * End-of-day balance = start + expected inflow - expected outflow (plan, "Cách tính").
+ * Inflow per invoice is capped at what is still owed, so received cash is never forecast again.
+ * shortcut: promises/payables dated before as_of are ignored, ask AI03 how overdue items should count.
+ */
+export function forecastOf(s: State, delay?: ScenarioRequest, days = 7): ForecastPoint[] {
+  const inflow = new Map<string, number>();
+  for (const inv of s.invoices) {
+    let left = inv.total_vnd - inv.received_vnd;
+    s.promises
+      .filter((p) => p.invoice_id === inv.invoice_id && p.status === "approved")
+      .map((p) => [p.promise_id === delay?.promise_id ? shift(p.expected_on, delay.delay_days) : p.expected_on, p.amount_vnd] as const)
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .forEach(([d, amt]) => {
+        const take = Math.min(amt, left);
+        left -= take;
+        inflow.set(d, (inflow.get(d) ?? 0) + take);
+      });
+  }
+  let balance = s.balance_vnd;
+  return Array.from({ length: days }, (_, i) => {
+    const date = shift(s.as_of, i);
+    const out = s.payables.filter((p) => p.status === "open" && p.due_on === date).reduce((t, p) => t + p.amount_vnd, 0);
+    balance += (inflow.get(date) ?? 0) - out;
+    return { date, balance_vnd: balance };
+  });
+}
+
 export const snapshot = (s: State): Cashflow => {
   const { seen_txn: _a, seq: _b, ...rest } = s;
-  return { ...rest, forecast: [] };
+  return { ...rest, forecast: forecastOf(s) };
 };
 export const cashflow = () => later(snapshot(load()));
+export const scenario = (req: ScenarioRequest) => later({ forecast: forecastOf(load(), req) });
