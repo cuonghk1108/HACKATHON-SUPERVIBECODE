@@ -1,0 +1,33 @@
+{
+  "ai_mode": "ai",
+  "sanitized_message": "Thứ Sáu này [NAME_1] ([PHONE_1]) trả trước 20 triệu, phần còn lại tuần sau",
+  "pii_redacted": [
+    {
+      "type": "NAME",
+      "token": "[NAME_1]"
+    },
+    {
+      "type": "PHONE",
+      "token": "[PHONE_1]"
+    }
+  ],
+  "promises": [
+    {
+      "amount_vnd": 20000000,
+      "expected_on": "2026-12-11",
+      "evidence": "Thứ Sáu này [NAME_1] ([PHONE_1]) trả trước 20 triệu",
+      "confidence": 0.95,
+      "needs_review": false,
+      "status": "draft"
+    },
+    {
+      "amount_vnd": 25000000,
+      "expected_on": null,
+      "evidence": "phần còn lại tuần sau",
+      "confidence": 0.65,
+      "needs_review": true,
+      "status": "pending_review"
+    }
+  ],
+  "error": null
+}

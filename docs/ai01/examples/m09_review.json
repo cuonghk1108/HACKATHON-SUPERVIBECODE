@@ -1,0 +1,16 @@
+{
+  "ai_mode": "ai",
+  "sanitized_message": "Tuần sau anh chuyển 20 triệu nhé em",
+  "pii_redacted": [],
+  "promises": [
+    {
+      "amount_vnd": 20000000,
+      "expected_on": null,
+      "evidence": "Tuần sau anh chuyển 20 triệu",
+      "confidence": 0.65,
+      "needs_review": true,
+      "status": "pending_review"
+    }
+  ],
+  "error": null
+}

@@ -1,0 +1,27 @@
+[
+  {
+    "id": "P1",
+    "message": "Thứ Sáu này chị Lan (0912345678) trả trước 20 triệu",
+    "expected": "Thứ Sáu này [NAME_1] ([PHONE_1]) trả trước 20 triệu"
+  },
+  {
+    "id": "P2",
+    "message": "Mai mình ck 20000000 vào STK 19034567890123 nhé",
+    "expected": "Mai mình ck 20000000 vào STK [BANK_ACC_1] nhé"
+  },
+  {
+    "id": "P3",
+    "message": "Gọi +84 988.123.456 gặp anh Minh Tùng chốt 15,5tr",
+    "expected": "Gọi [PHONE_1] gặp [NAME_1] chốt 15,5tr"
+  },
+  {
+    "id": "P4",
+    "message": "Gửi hóa đơn về ketoan@minhlan.vn nha em, 45.000.000đ",
+    "expected": "Gửi hóa đơn về [EMAIL_1] nha em, 45.000.000đ"
+  },
+  {
+    "id": "P5",
+    "message": "Chiều 11/12 trả 12tr, 14/12 trả nốt 8tr",
+    "expected": "Chiều 11/12 trả 12tr, 14/12 trả nốt 8tr"
+  }
+]

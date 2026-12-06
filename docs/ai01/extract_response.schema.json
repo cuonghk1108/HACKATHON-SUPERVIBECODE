@@ -1,0 +1,183 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CashFlow Guard — proposed AI02 extraction response",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "ai_mode",
+    "sanitized_message",
+    "pii_redacted",
+    "promises",
+    "error"
+  ],
+  "properties": {
+    "ai_mode": {
+      "enum": [
+        "ai",
+        "manual"
+      ]
+    },
+    "sanitized_message": {
+      "type": "string"
+    },
+    "pii_redacted": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "token"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "PHONE",
+              "EMAIL",
+              "NAME",
+              "BANK_ACC"
+            ]
+          },
+          "token": {
+            "type": "string",
+            "pattern": "^\\[(PHONE|NAME|EMAIL|BANK_ACC)_[1-9][0-9]*\\]$"
+          }
+        }
+      }
+    },
+    "promises": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "amount_vnd",
+          "expected_on",
+          "confidence",
+          "evidence",
+          "needs_review",
+          "status"
+        ],
+        "properties": {
+          "amount_vnd": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "expected_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "confidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "evidence": {
+            "type": "string",
+            "minLength": 1
+          },
+          "needs_review": {
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "pending_review"
+            ]
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "expected_on": {
+                  "type": "null"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "needs_review": {
+                  "const": true
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "needs_review": {
+                  "const": true
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "status": {
+                  "const": "pending_review"
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "status": {
+                  "const": "draft"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "error": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "message"
+      ],
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "ai_mode": {
+            "const": "manual"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "error": {
+            "type": "object"
+          },
+          "promises": {
+            "maxItems": 0
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "error": {
+            "type": "null"
+          }
+        }
+      }
+    }
+  ]
+}

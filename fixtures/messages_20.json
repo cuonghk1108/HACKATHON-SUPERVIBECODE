@@ -1,0 +1,394 @@
+{
+  "source": "Dữ liệu giả lập M01–M20, TỔNG QUAN trang 45",
+  "context": {
+    "sent_at": "2026-12-10T09:00:00+07:00",
+    "invoice_id": "INV-001",
+    "remaining_vnd": 45000000
+  },
+  "contact_names": [
+    "Lan",
+    "Hùng",
+    "Mai",
+    "Hoa",
+    "Minh",
+    "Minh Tùng"
+  ],
+  "cases": [
+    {
+      "id": "M01",
+      "group": "Chuẩn",
+      "message": "Mai 11/12 quán chuyển đủ 45 triệu nhé em",
+      "expected_sanitized_message": "Mai 11/12 quán chuyển đủ 45 triệu nhé em",
+      "expected_tokens": [],
+      "expected_promises": [
+        {
+          "amount_cue": "45 triệu",
+          "amount_vnd": 45000000,
+          "expected_on": "2026-12-11",
+          "needs_review": false,
+          "status": "draft"
+        }
+      ],
+      "review_message": false
+    },
+    {
+      "id": "M02",
+      "group": "Chuẩn",
+      "message": "Chiều ngày 12/12 bên anh ck thanh toán 30tr trước",
+      "expected_sanitized_message": "Chiều ngày 12/12 bên anh ck thanh toán 30tr trước",
+      "expected_tokens": [],
+      "expected_promises": [
+        {
+          "amount_cue": "30tr",
+          "amount_vnd": 30000000,
+          "expected_on": "2026-12-12",
+          "needs_review": false,
+          "status": "draft"
+        }
+      ],
+      "review_message": false
+    },
+    {
+      "id": "M03",
+      "group": "Chuẩn",
+      "message": "Sáng thứ Sáu này chị gửi 20.000.000đ tiền hàng nhé",
+      "expected_sanitized_message": "Sáng thứ Sáu này chị gửi 20.000.000đ tiền hàng nhé",
+      "expected_tokens": [],
+      "expected_promises": [
+        {
+          "amount_cue": "20.000.000đ",
+          "amount_vnd": 20000000,
+          "expected_on": "2026-12-11",
+          "needs_review": false,
+          "status": "draft"
+        }
+      ],
+      "review_message": false
+    },
+    {
+      "id": "M04",
+      "group": "Chuẩn",
+      "message": "Thứ Hai 14/12 anh thanh toán 15,5 triệu hóa đơn INV-001",
+      "expected_sanitized_message": "Thứ Hai 14/12 anh thanh toán 15,5 triệu hóa đơn INV-001",
+      "expected_tokens": [],
+      "expected_promises": [
+        {
+          "amount_cue": "15,5 triệu",
+          "amount_vnd": 15500000,
+          "expected_on": "2026-12-14",
+          "needs_review": false,
+          "status": "draft"
+        }
+      ],
+      "review_message": false
+    },
+    {
+      "id": "M05",
+      "group": "Chia đợt",
+      "message": "Thứ Sáu này chị Lan (0912345678) trả trước 20 triệu, phần còn lại tuần sau",
+      "expected_sanitized_message": "Thứ Sáu này [NAME_1] ([PHONE_1]) trả trước 20 triệu, phần còn lại tuần sau",
+      "expected_tokens": [
+        "[NAME_1]",
+        "[PHONE_1]"
+      ],
+      "expected_promises": [
+        {
+          "amount_cue": "20 triệu",
+          "amount_vnd": 20000000,
+          "expected_on": "2026-12-11",
+          "needs_review": false,
+          "status": "draft"
+        },
+        {
+          "amount_cue": "phần còn lại",
+          "amount_vnd": 25000000,
+          "expected_on": null,
+          "needs_review": true,
+          "status": "pending_review"
+        }
+      ],
+      "review_message": false
+    },
+    {
+      "id": "M06",
+      "group": "Chia đợt",
+      "message": "11/12 trả 15tr, 14/12 thanh toán nốt 30tr cho xong đơn",
+      "expected_sanitized_message": "11/12 trả 15tr, 14/12 thanh toán nốt 30tr cho xong đơn",
+      "expected_tokens": [],
+      "expected_promises": [
+        {
+          "amount_cue": "15tr",
+          "amount_vnd": 15000000,
+          "expected_on": "2026-12-11",
+          "needs_review": false,
+          "status": "draft"
+        },
+        {
+          "amount_cue": "30tr",
+          "amount_vnd": 30000000,
+          "expected_on": "2026-12-14",
+          "needs_review": false,
+          "status": "draft"
+        }
+      ],
+      "review_message": false
+    },
+    {
+      "id": "M07",
+      "group": "Chia đợt",
+      "message": "Mai ck trước 10 triệu, thứ Bảy 12/12 gửi thêm 15tr, còn lại cuối tháng",
+      "expected_sanitized_message": "Mai ck trước 10 triệu, thứ Bảy 12/12 gửi thêm 15tr, còn lại cuối tháng",
+      "expected_tokens": [],
+      "expected_promises": [
+        {
+          "amount_cue": "10 triệu",
+          "amount_vnd": 10000000,
+          "expected_on": "2026-12-11",
+          "needs_review": false,
+          "status": "draft"
+        },
+        {
+          "amount_cue": "15tr",
+          "amount_vnd": 15000000,
+          "expected_on": "2026-12-12",
+          "needs_review": false,
+          "status": "draft"
+        },
+        {
+          "amount_cue": "còn lại",
+          "amount_vnd": 20000000,
+          "expected_on": null,
+          "needs_review": true,
+          "status": "pending_review"
+        }
+      ],
+      "review_message": false
+    },
+    {
+      "id": "M08",
+      "group": "Chia đợt",
+      "message": "Bên mình chia 2 đợt: ngày 11/12 trả 25tr, phần dư ngày 15/12 ck đủ",
+      "expected_sanitized_message": "Bên mình chia 2 đợt: ngày 11/12 trả 25tr, phần dư ngày 15/12 ck đủ",
+      "expected_tokens": [],
+      "expected_promises": [
+        {
+          "amount_cue": "25tr",
+          "amount_vnd": 25000000,
+          "expected_on": "2026-12-11",
+          "needs_review": false,
+          "status": "draft"
+        },
+        {
+          "amount_cue": "phần dư",
+          "amount_vnd": 20000000,
+          "expected_on": "2026-12-15",
+          "needs_review": false,
+          "status": "draft"
+        }
+      ],
+      "review_message": false
+    },
+    {
+      "id": "M09",
+      "group": "Mơ hồ",
+      "message": "Tuần sau anh chuyển 20 triệu nhé em",
+      "expected_sanitized_message": "Tuần sau anh chuyển 20 triệu nhé em",
+      "expected_tokens": [],
+      "expected_promises": [
+        {
+          "amount_cue": "20 triệu",
+          "amount_vnd": 20000000,
+          "expected_on": null,
+          "needs_review": true,
+          "status": "pending_review"
+        }
+      ],
+      "review_message": false
+    },
+    {
+      "id": "M10",
+      "group": "Mơ hồ",
+      "message": "Vài hôm nữa doanh thu về chị gửi đủ 45tr",
+      "expected_sanitized_message": "Vài hôm nữa doanh thu về chị gửi đủ 45tr",
+      "expected_tokens": [],
+      "expected_promises": [
+        {
+          "amount_cue": "45tr",
+          "amount_vnd": 45000000,
+          "expected_on": null,
+          "needs_review": true,
+          "status": "pending_review"
+        }
+      ],
+      "review_message": false
+    },
+    {
+      "id": "M11",
+      "group": "Mơ hồ",
+      "message": "Đầu tuần tới bên em thanh toán 18 triệu nha",
+      "expected_sanitized_message": "Đầu tuần tới bên em thanh toán 18 triệu nha",
+      "expected_tokens": [],
+      "expected_promises": [
+        {
+          "amount_cue": "18 triệu",
+          "amount_vnd": 18000000,
+          "expected_on": null,
+          "needs_review": true,
+          "status": "pending_review"
+        }
+      ],
+      "review_message": false
+    },
+    {
+      "id": "M12",
+      "group": "Mơ hồ",
+      "message": "Để cuối tháng tổng kết rồi anh ck nốt phần còn lại",
+      "expected_sanitized_message": "Để cuối tháng tổng kết rồi anh ck nốt phần còn lại",
+      "expected_tokens": [],
+      "expected_promises": [
+        {
+          "amount_cue": "phần còn lại",
+          "amount_vnd": 45000000,
+          "expected_on": null,
+          "needs_review": true,
+          "status": "pending_review"
+        }
+      ],
+      "review_message": false
+    },
+    {
+      "id": "M13",
+      "group": "Có PII",
+      "message": "Mai 11/12 anh Hùng 0987.654.321 ck 20000000 từ STK 190345678901",
+      "expected_sanitized_message": "Mai 11/12 [NAME_1] [PHONE_1] ck 20000000 từ STK [BANK_ACC_1]",
+      "expected_tokens": [
+        "[NAME_1]",
+        "[PHONE_1]",
+        "[BANK_ACC_1]"
+      ],
+      "expected_promises": [
+        {
+          "amount_cue": "20000000",
+          "amount_vnd": 20000000,
+          "expected_on": "2026-12-11",
+          "needs_review": false,
+          "status": "draft"
+        }
+      ],
+      "review_message": false
+    },
+    {
+      "id": "M14",
+      "group": "Có PII",
+      "message": "Chị Mai (+84 912 333 444) báo 12/12 trả 12tr, mail: mai@cafe.vn",
+      "expected_sanitized_message": "[NAME_1] ([PHONE_1]) báo 12/12 trả 12tr, mail: [EMAIL_1]",
+      "expected_tokens": [
+        "[NAME_1]",
+        "[PHONE_1]",
+        "[EMAIL_1]"
+      ],
+      "expected_promises": [
+        {
+          "amount_cue": "12tr",
+          "amount_vnd": 12000000,
+          "expected_on": "2026-12-12",
+          "needs_review": false,
+          "status": "draft"
+        }
+      ],
+      "review_message": false
+    },
+    {
+      "id": "M15",
+      "group": "Có PII",
+      "message": "Gửi số tiền 45000000 vào VCB 0011004288991 ngày 13/12 giúp cô Hoa",
+      "expected_sanitized_message": "Gửi số tiền 45000000 vào VCB [BANK_ACC_1] ngày 13/12 giúp [NAME_1]",
+      "expected_tokens": [
+        "[BANK_ACC_1]",
+        "[NAME_1]"
+      ],
+      "expected_promises": [
+        {
+          "amount_cue": "45000000",
+          "amount_vnd": 45000000,
+          "expected_on": "2026-12-13",
+          "needs_review": false,
+          "status": "draft"
+        }
+      ],
+      "review_message": false
+    },
+    {
+      "id": "M16",
+      "group": "Có PII",
+      "message": "Em Minh 0356789123 hẹn thứ Sáu 11/12 thanh toán 22,5 triệu",
+      "expected_sanitized_message": "[NAME_1] [PHONE_1] hẹn thứ Sáu 11/12 thanh toán 22,5 triệu",
+      "expected_tokens": [
+        "[NAME_1]",
+        "[PHONE_1]"
+      ],
+      "expected_promises": [
+        {
+          "amount_cue": "22,5 triệu",
+          "amount_vnd": 22500000,
+          "expected_on": "2026-12-11",
+          "needs_review": false,
+          "status": "draft"
+        }
+      ],
+      "review_message": false
+    },
+    {
+      "id": "M17",
+      "group": "Điều kiện",
+      "message": "Nếu mai khách trả tiền thì chiều 11/12 chị gửi em 20 triệu",
+      "expected_sanitized_message": "Nếu mai khách trả tiền thì chiều 11/12 chị gửi em 20 triệu",
+      "expected_tokens": [],
+      "expected_promises": [
+        {
+          "amount_cue": "20 triệu",
+          "amount_vnd": 20000000,
+          "expected_on": "2026-12-11",
+          "needs_review": true,
+          "status": "pending_review"
+        }
+      ],
+      "review_message": false
+    },
+    {
+      "id": "M18",
+      "group": "Đổi hẹn",
+      "message": "Xin lỗi em, đợt 20tr hẹn 11/12 cho chị lùi sang thứ Hai 14/12 nhé",
+      "expected_sanitized_message": "Xin lỗi em, đợt 20tr hẹn 11/12 cho chị lùi sang thứ Hai 14/12 nhé",
+      "expected_tokens": [],
+      "expected_promises": [
+        {
+          "amount_cue": "20tr",
+          "amount_vnd": 20000000,
+          "expected_on": "2026-12-14",
+          "needs_review": false,
+          "status": "draft"
+        }
+      ],
+      "review_message": false
+    },
+    {
+      "id": "M19",
+      "group": "Không hẹn",
+      "message": "Hàng giao đủ rồi nhé em, cà phê thơm lắm, cảm ơn bên em!",
+      "expected_sanitized_message": "Hàng giao đủ rồi nhé em, cà phê thơm lắm, cảm ơn bên em!",
+      "expected_tokens": [],
+      "expected_promises": [],
+      "review_message": false
+    },
+    {
+      "id": "M20",
+      "group": "Tranh chấp",
+      "message": "Đơn này bị thiếu 2 thùng sữa nên chị tạm giữ lại chưa thanh toán nha",
+      "expected_sanitized_message": "Đơn này bị thiếu 2 thùng sữa nên chị tạm giữ lại chưa thanh toán nha",
+      "expected_tokens": [],
+      "expected_promises": [],
+      "review_message": true
+    }
+  ]
+}

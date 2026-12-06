@@ -1,0 +1,19 @@
+{
+  "ai_mode": "manual",
+  "sanitized_message": "Thứ Sáu này [NAME_1] ([PHONE_1]) trả trước 20 triệu, phần còn lại tuần sau",
+  "pii_redacted": [
+    {
+      "type": "NAME",
+      "token": "[NAME_1]"
+    },
+    {
+      "type": "PHONE",
+      "token": "[PHONE_1]"
+    }
+  ],
+  "promises": [],
+  "error": {
+    "code": "AI_TIMEOUT",
+    "message": "Chưa nhận được kết quả. Vui lòng nhập các đợt thanh toán để duyệt."
+  }
+}
