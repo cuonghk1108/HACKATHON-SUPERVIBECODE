@@ -28,3 +28,4 @@ blockquote { margin: 0 0 12px; padding: 8px 12px; border-left: 4px solid #1d5fbf
 table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #e6ebf0; font-size: 14px; }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.qr { width: 64px; height: 64px; border: 3px solid #1c2430; border-radius: 4px; display: grid; place-items: center; text-align: center; font-size: 11px; line-height: 1.2; background: repeating-linear-gradient(45deg, #fff 0 6px, #eef1f5 6px 12px); }

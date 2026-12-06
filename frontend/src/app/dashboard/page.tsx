@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { ForecastChart } from "@/components/ForecastChart";
+import { QrPanel } from "@/components/QrPanel";
 import { getCashflow, remaining, USE_MOCKS, type Cashflow } from "@/lib/api";
 import { dmy, vnd } from "@/lib/format";
 
@@ -74,6 +75,8 @@ export default function DashboardPage() {
           </p>
         )}
       </div>
+
+      <QrPanel cf={cf} onChange={refresh} />
 
       <div className="card">
         <h2>Khoản phải trả</h2>
