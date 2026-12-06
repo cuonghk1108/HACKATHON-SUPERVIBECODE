@@ -3,8 +3,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .routers.ai01 import router, get_contacts
+from .routers import ai02
 
-app = FastAPI(title="CashFlow Guard AI • AI01")
+app = FastAPI(title="CashFlow Guard AI • AI01 + AI02")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
@@ -12,6 +13,7 @@ app.add_middleware(
     allow_headers=["Content-Type"],
 )
 app.include_router(router)
+app.include_router(ai02.router)
 
 
 def demo_contacts():
@@ -19,3 +21,14 @@ def demo_contacts():
 
 
 app.dependency_overrides[get_contacts] = demo_contacts
+
+
+def demo_context(payload: ai02.PromiseInput):
+    # Preserve the original FE01 message-only request for the demo invoice.
+    if all(value is None for value in (payload.sent_at, payload.invoice_id, payload.remaining_vnd)):
+        return ai02.Context(sent_at="2026-12-10T09:00:00+07:00", invoice_id="INV-001",
+                            remaining_vnd=45_000_000)
+    return ai02.get_context(payload)
+
+
+app.dependency_overrides[ai02.get_context] = demo_context

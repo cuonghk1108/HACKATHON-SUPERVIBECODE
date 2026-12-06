@@ -10,6 +10,8 @@ from ..services.pii_filter import sanitize_pii
 
 
 class PreviewRoute(APIRoute):
+    validation_detail = "Tin nhắn phải là văn bản có từ 1 đến 8.000 ký tự."
+
     def get_route_handler(self):
         handle = super().get_route_handler()
 
@@ -20,7 +22,7 @@ class PreviewRoute(APIRoute):
                 # FastAPI's default validation payload may echo the unmasked input.
                 raise HTTPException(
                     status_code=422,
-                    detail="Tin nhắn phải là văn bản có từ 1 đến 8.000 ký tự.",
+                    detail=self.validation_detail,
                     headers={"Cache-Control": "no-store"},
                 ) from None
 

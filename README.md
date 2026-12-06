@@ -1,6 +1,50 @@
 # HACKATHON-SUPERVIBECODE
 
-CashFlow Guard AI • Đội 6 Super Vibecode • AI01 — Võ Xuân Cường
+CashFlow Guard AI • Đội 6 Super Vibecode • AI01 và AI02 — Võ Xuân Cường
+
+## AI02 · Chạy thử trên máy
+
+Dùng Python 3.11+ và Node.js 24. Tại thư mục gốc, mở hai cửa sổ PowerShell. Chỉ sao chép tệp môi trường khi chưa có cấu hình riêng.
+
+```powershell
+python -m pip install -r backend/requirements-test.txt
+if (!(Test-Path backend/.env)) { Copy-Item backend/.env.example backend/.env }
+python -m uvicorn backend.app.main:app --env-file backend/.env --port 8000
+```
+
+```powershell
+cd frontend
+if (!(Test-Path .env.local)) { Copy-Item .env.example .env.local }
+npm ci
+npm run dev
+```
+
+Mở http://localhost:3000 và http://127.0.0.1:8000/docs. Cấu hình mẫu bật cả NEXT_PUBLIC_USE_MOCKS và NEXT_PUBLIC_USE_AI02. Frontend gọi FastAPI cho AI01/02, còn sổ công nợ và QR dùng dữ liệu mẫu. Nếu đã có .env.local, đặt cả hai biến thành true và NEXT_PUBLIC_API_BASE=http://127.0.0.1:8000 rồi khởi động lại Next.js.
+
+### Kịch bản kiểm tra
+
+1. Gọi `POST /api/promises/extract` bằng JSON dưới đây. AI01 che tên và điện thoại trước khi AI02 tách từng đợt. Mở đối chiếu đoạn trích với tin đã che.
+
+```json
+{
+  "message": "Thứ Sáu này Lan (0901234567) trả trước 20 triệu, phần còn lại tuần sau",
+  "sent_at": "2026-12-10T09:00:00+07:00",
+  "remaining_vnd": 45000000,
+  "invoice_id": "INV-001"
+}
+```
+
+2. Kiểm tra đợt đầu 20 triệu ngày 11/12/2026 và đợt sau 25 triệu ở trạng thái pending_review. Cụm “tuần sau” chưa xác định ngày. Thời điểm gửi được quy về UTC+7. Nếu chỉ gửi message, ứng dụng demo dùng ba giá trị ngữ cảnh như trên.
+3. Tải [hóa đơn mẫu](fixtures/ai02/IN-2026-01.pdf) qua `POST /api/inbound-docs/extract` (multipart, trường file). Đối chiếu 40 × 1.500.000 = 60.000.000 đồng, hạn 12/12/2026. Hóa đơn luôn cần duyệt. Mã doc_id theo SHA-256 giúp nhận biết cùng tệp, chưa chống ghi sổ trùng.
+
+### Phạm vi và dữ liệu
+
+- AI02_MODE=local chạy quy tắc tiếng Việt và đọc PDF có lớp chữ theo nhãn mẫu. Giới hạn 5 MiB, tối đa 5 trang PDF. Ảnh JPEG/PNG và PDF scan cần Vision. Khi thiếu cấu hình, giao diện yêu cầu nhập tay. Kiểm tra ai_mode, error và warnings kể cả khi HTTP 200.
+- Để thử mô hình, đặt AI02_MODE=auto và OPENAI_API_KEY trong backend/.env rồi khởi động lại API. Chỉ dùng dữ liệu được phép gửi ra ngoài. Dịch vụ nhận tin đã lọc kèm ngày và dư nợ, hoặc chữ hay ảnh hóa đơn **chưa che thông tin**. Không đưa khóa vào frontend. Chế độ auto thiếu khóa sẽ chạy cục bộ.
+- Trước khi triển khai thật, backend cần xác thực người dùng, thay danh bạ demo và lấy dư nợ theo quyền truy cập từ cơ sở dữ liệu. AI02 chỉ trả bản nháp. BE03 phụ trách duyệt, lưu và cập nhật sổ. Điểm 0,85 của quy tắc cục bộ là giá trị quy ước, chưa được hiệu chuẩn.
+- Chạy `python -m unittest discover -s tests` và `node --test frontend/src/mocks/db.test.ts` tại thư mục gốc. Kiểm thử dùng 20 ca tham chiếu và phản hồi Vision mô phỏng. Cần đánh giá riêng trên hóa đơn thật trước khi dùng cho nghiệp vụ.
+
+## AI01 · Lọc thông tin cá nhân
 
 AI01 tạo bản xem trước của tin nhắn thu nợ. Backend che tên, số điện thoại, email và số tài khoản theo ngữ cảnh. Frontend nhận văn bản đã che và danh sách thẻ, giữ nguyên tiền và ngày để chủ cửa hàng kiểm tra trước khi trích lời hẹn.
 

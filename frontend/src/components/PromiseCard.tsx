@@ -4,7 +4,7 @@ import { confirmPromise, remaining, type ExtractedPromise, type Invoice } from "
 import { dmy, vnd } from "@/lib/format";
 
 /** One extracted promise: evidence next to editable values, then confirm. */
-export function PromiseCard({ promise, invoices, onConfirmed }: { promise: ExtractedPromise; invoices: Invoice[]; onConfirmed: () => void }) {
+export function PromiseCard({ promise, invoices, onConfirmed, local }: { promise: ExtractedPromise; invoices: Invoice[]; onConfirmed: () => void; local?: boolean }) {
   const [amount, setAmount] = useState(promise.amount_vnd);
   const [date, setDate] = useState(promise.expected_on ?? "");
   const [invoiceId, setInvoiceId] = useState(invoices.length === 1 ? invoices[0].invoice_id : "");
@@ -39,9 +39,9 @@ export function PromiseCard({ promise, invoices, onConfirmed }: { promise: Extra
         ) : (
           <span className="badge">Bản nháp chờ duyệt</span>
         )}
-        <span className="muted">{manual ? "Nhập thủ công" : `Độ tin cậy AI: ${Math.round(promise.confidence * 100)}%`}</span>
+        <span className="muted">{manual ? "Nhập thủ công" : local ? "Quy tắc cục bộ" : `Độ tin cậy AI: ${Math.round(promise.confidence * 100)}%`}</span>
       </div>
-      <div className="muted">{manual ? "Tin nhắn làm căn cứ:" : "Câu gốc AI trích ra:"}</div>
+      <div className="muted">Đoạn tin làm căn cứ</div>
       <blockquote>“{promise.evidence}”</blockquote>
       <div className="row">
         <label>

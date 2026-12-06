@@ -8,9 +8,10 @@
 import type { PIIPreview } from "./ai01";
 import * as mock from "../mocks/db.ts";
 
-/** The one switch: mocks stay on until NEXT_PUBLIC_USE_MOCKS=false. */
+/** AI02 can run independently while the ledger is still simulated. */
 export const USE_MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS !== "false";
-const API_BASE = (process.env.NEXT_PUBLIC_API_BASE ?? "").replace(/\/$/, "");
+export const USE_AI02 = !USE_MOCKS || process.env.NEXT_PUBLIC_USE_AI02 === "true";
+export const API_BASE = (process.env.NEXT_PUBLIC_API_BASE ?? "").replace(/\/$/, "");
 
 // --- AI01 schema ---
 export type ExtractedPromise = {
@@ -22,7 +23,8 @@ export type ExtractedPromise = {
   status: "draft" | "pending_review";
 };
 export type ExtractResponse = {
-  ai_mode: "ai" | "manual";
+  ai_mode: "ai" | "local" | "manual";
+  warnings?: string[];
   sanitized_message: string;
   pii_redacted: PIIPreview["pii_redacted"];
   promises: ExtractedPromise[];
@@ -89,8 +91,43 @@ async function call<T>(method: "GET" | "POST", path: string, body?: unknown): Pr
   return res.json();
 }
 
-export const extractPromises = (message: string): Promise<ExtractResponse> =>
-  USE_MOCKS ? mock.extract(message) : call("POST", "/promises/extract", { message });
+type ExtractionContext = { invoice_id: string; remaining_vnd: number; sent_at: string };
+export const extractPromises = (message: string, context?: ExtractionContext): Promise<ExtractResponse> =>
+  USE_AI02 ? call("POST", "/promises/extract", { message, ...context }) : mock.extract(message);
+
+export type InvoiceDraft = {
+  doc_id: string;
+  extract_mode: "pdf_text_fastpath" | "vision_fallback";
+  ai_mode: ExtractResponse["ai_mode"];
+  latency_ms: number;
+  status: "needs_review";
+  extracted: {
+    supplier_name: string | null;
+    invoice_no: string | null;
+    issued_on: string | null;
+    due_on: string | null;
+    total_vnd: number | null;
+    items: Array<{sku: string | null; description: string | null; quantity: number | null;
+      unit_price_vnd: number | null; amount_vnd: number | null}>;
+  } | null;
+  confidence: number | null;
+  warnings: string[];
+  error: ExtractResponse["error"];
+};
+
+export async function extractInvoice(file: File): Promise<InvoiceDraft> {
+  if (file.size > 5 * 1024 * 1024) throw new ApiError("Tệp vượt giới hạn 5 MiB.");
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(API_BASE + "/api/inbound-docs/extract", {
+    method: "POST", body: form, cache: "no-store",
+  });
+  if (!res.ok) {
+    const error = await res.json().catch(() => null);
+    throw new ApiError(typeof error?.detail === "string" ? error.detail : "Không đọc được hóa đơn.");
+  }
+  return res.json();
+}
 
 export const confirmPromise = (req: ConfirmRequest): Promise<PaymentPromise> =>
   USE_MOCKS ? mock.confirm(req) : call("POST", "/promises/confirm", req);

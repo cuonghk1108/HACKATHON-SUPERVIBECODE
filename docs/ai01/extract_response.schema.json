@@ -14,6 +14,7 @@
     "ai_mode": {
       "enum": [
         "ai",
+        "local",
         "manual"
       ]
     },
@@ -132,6 +133,7 @@
         ]
       }
     },
+    "warnings": {"type": "array", "items": {"type": "string"}},
     "error": {
       "type": [
         "object",

@@ -16,12 +16,13 @@ npm start         # http://localhost:3000
 
 ## Công tắc mock
 
-Một biến duy nhất, đọc lúc build (xem `.env.example`):
+Các biến được đọc lúc build. Xem [hướng dẫn AI02](../README.md) để chạy kết hợp.
 
 | Biến | Mặc định | Ý nghĩa |
 |---|---|---|
 | `NEXT_PUBLIC_USE_MOCKS` | `true` | `true`: dùng `src/mocks/db.ts` trong trình duyệt. `false`: gọi FastAPI thật. |
-| `NEXT_PUBLIC_API_BASE` | rỗng | Origin backend khi tắt mock, ví dụ `http://127.0.0.1:8000`. |
+| `NEXT_PUBLIC_USE_AI02` | `false` | Bật trong .env.example để gọi AI thật khi sổ và QR dùng mock. |
+| `NEXT_PUBLIC_API_BASE` | rỗng | Origin FastAPI, ví dụ `http://127.0.0.1:8000`. |
 
 Khi bật mock, mọi màn hình có dải cảnh báo "API giả lập". Dữ liệu mock lưu trong `localStorage` và trở về trạng thái sạch bằng nút **Đặt lại demo**.
 
@@ -39,7 +40,8 @@ Khi bật mock, mọi màn hình có dải cảnh báo "API giả lập". Dữ l
 
 | Gọi | Nguồn | Trạng thái |
 |---|---|---|
-| `POST /api/promises/extract` `{message}` → schema AI01 | AI01 schema | Chờ AI02 |
+| `POST /api/promises/extract` | Tin nhắn, mã hóa đơn, dư nợ và thời điểm gửi | AI02 |
+| `POST /api/inbound-docs/extract` | multipart, trường file | AI02 |
 | `POST /api/promises/confirm` `{invoice_id, amount_vnd, expected_on, evidence}` → payment_promise | **Đề xuất** từ bảng `payment_promises` | Chờ BE02 xác nhận |
 | `GET /api/cashflow` → `{as_of, balance_vnd, invoices, promises, payables, ledger, payment_requests, forecast}` | **Đề xuất** | Chờ BE02/AI03 |
 | `POST /api/cashflow/scenarios` `{promise_id, delay_days}` → `{forecast}` | **Đề xuất** | Chờ AI03 |
