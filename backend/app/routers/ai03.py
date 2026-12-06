@@ -10,19 +10,24 @@ from ..services.forecast import forecast_cashflow, compute_inventory_metrics, bu
 router = APIRouter(prefix="/api", tags=["AI03"])
 
 
-def inventory_source():
-    # Replace through dependency_overrides when the inventory service is available.
-    return {"source": "demo", "items": [
-        dict(sku="COF001", stock=13, sales_14d=[5]*14, lead_days=[2, 3, 4],
-             safety=4, target=25, unit_cost=1_200_000)
-    ]}
+def snapshot(as_of: date | None = None):
+    return read_state(as_of, False)
 
 
-def snapshot():
+def read_state(as_of, include_inventory):
+    from ..services.stock_reader import read_inventory
+
     db = connect()
+    anchor = as_of or datetime.now(timezone(timedelta(hours=7))).date()
     try:
         db.execute("BEGIN")
-        balance = db.execute("SELECT balance_vnd FROM accounts WHERE id=1").fetchone()[0]
+        account = db.execute("SELECT balance_vnd FROM accounts WHERE id=1").fetchone()
+        if account is None:
+            raise HTTPException(409, "Chưa có số dư tài khoản.")
+        balance = account[0]
+        mode = db.execute("SELECT mode FROM ai03_schema WHERE version=1").fetchone()[0]
+        if include_inventory:
+            items, stock_warnings = read_inventory(db, anchor)
         bills = [dict(row) for row in db.execute("SELECT * FROM bills ORDER BY bill_id")]
         schedule = [dict(row) for row in db.execute(
             "SELECT promise_id, bill_id, amount_vnd, due_date, status FROM promises "
@@ -51,8 +56,9 @@ def snapshot():
         remaining[key] -= amount
         promises.append(dict(invoice_id=key, promise_id=row["promise_id"], amount_vnd=amount,
                              expected_on=row["due_date"], status="approved", version=1, evidence=""))
-    return dict(balance_vnd=balance, invoices=invoices, promises=promises, payables=payables,
+    state = dict(data_mode=mode, balance_vnd=balance, invoices=invoices, promises=promises, payables=payables,
                 warnings=warnings, ledger=[], payment_requests=[])
+    return (state, items, stock_warnings) if include_inventory else state
 
 
 def calculate(state, as_of, promise_id, delay_days):
@@ -89,9 +95,13 @@ def scenario(body: Scenario, state=Depends(snapshot)):
 
 
 @router.get("/forecast/inventory")
-def inventory(cash=Depends(cashflow), source=Depends(inventory_source)):
-    metrics = [compute_inventory_metrics(date.fromisoformat(cash["as_of"]), **item)
-               for item in source["items"]]
-    return dict(as_of=cash["as_of"], inventory_source=source["source"], items=metrics,
-                minimum_vnd=cash["minimum_vnd"], warnings=cash["warnings"],
-                decision_advisory=build_decision_advisory(cash, metrics))
+def inventory(as_of: date | None = None, promise_id: str | None = None,
+              delay_days: int = Query(0, ge=0, le=365)):
+    anchor = as_of or datetime.now(timezone(timedelta(hours=7))).date()
+    state, items, warnings = read_state(anchor, True)
+    cash = calculate(state, anchor, promise_id, delay_days)
+    metrics = [compute_inventory_metrics(anchor, **item) for item in items]
+    advisory = build_decision_advisory(cash, metrics) if not warnings and not cash["warnings"] else None
+    return dict(as_of=cash["as_of"], inventory_source="sqlite", data_mode=state["data_mode"],
+                items=metrics, minimum_vnd=cash["minimum_vnd"],
+                warnings=cash["warnings"] + warnings, decision_advisory=advisory)

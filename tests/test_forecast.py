@@ -27,7 +27,7 @@ class ForecastTests(unittest.TestCase):
 
     def test_demo_api_and_isolation(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(
-            os.environ, CASHFLOW_DB_PATH=str(Path(tmp)/"test.db")
+            os.environ, CASHFLOW_INIT="demo", CASHFLOW_DB_PATH=str(Path(tmp)/"test.db")
         ), TestClient(app) as client:
             query = {"as_of": DAY.isoformat()}
             path = "/api/forecast/cashflow"

@@ -1,0 +1,101 @@
+"""Exercise the API against isolated on-disk databases, not mocked forecasts."""
+import os
+import sqlite3
+import tempfile
+import unittest
+from contextlib import closing
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from backend.app.database import connect
+from backend.app.main import app
+
+
+class Integration(unittest.TestCase):
+    def setUp(self):
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        self.path = str(Path(folder) / "test.db")
+        self.enterContext(patch.dict(os.environ, CASHFLOW_DB_PATH=self.path, CASHFLOW_INIT="demo"))
+        self.client = self.enterContext(TestClient(app))
+
+    def inventory(self):
+        r = self.client.get("/api/forecast/inventory?as_of=2026-12-10")
+        self.assertEqual(r.status_code, 200, r.text)
+        return r.json()
+
+    def test_no_seed_on_reopen(self):
+        self.inventory()
+        with closing(connect()) as db:
+            db.executescript("DELETE FROM promises; DELETE FROM bills; DELETE FROM stock_movements;"
+                             "UPDATE accounts SET balance_vnd=777")
+        result = self.inventory()
+        self.assertEqual(result["minimum_vnd"], 777)
+        self.assertIsNone(result["decision_advisory"])
+        self.assertEqual(self.client.get("/api/bills").json(), [])
+
+    def test_new_empty_and_existing_database(self):
+        os.environ["CASHFLOW_INIT"] = "empty"
+        self.assertEqual(self.inventory()["items"], [])
+        self.assertEqual(self.inventory()["minimum_vnd"], 0)
+        with closing(connect()) as db:
+            db.executescript("DROP TABLE ai03_schema; DROP TABLE stock_movements;"
+                             "DROP TABLE sales_history; DROP TABLE purchase_history; DROP TABLE products;"
+                             "UPDATE accounts SET balance_vnd=123456")
+        os.environ["CASHFLOW_INIT"] = "demo"
+        migrated = self.inventory()
+        self.assertEqual(migrated["data_mode"], "existing")
+        self.assertEqual(migrated["minimum_vnd"], 123456)
+        self.assertEqual(migrated["items"], [])
+        self.assertIsNone(migrated["decision_advisory"])
+
+    def test_fulfillment_and_replay(self):
+        with closing(connect()) as db:
+            db.execute("DELETE FROM stock_movements WHERE direction='OUT'")
+            db.commit()
+            before = self.inventory()
+            self.assertEqual(before["items"][0]["stock"], 28)
+            self.assertEqual(before["items"][0]["order_qty"], 0)
+            sql = """INSERT INTO stock_movements(sku,direction,quantity,source_type,source_id,moved_on)
+                     VALUES ('COF001','OUT',15,'ORDER_FULFILL','ORD-001','2026-12-10')"""
+            db.execute(sql)
+            db.commit()
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute(sql)
+            db.rollback()
+            db.execute("""INSERT INTO stock_movements(sku,direction,quantity,source_type,source_id,moved_on)
+                          VALUES ('COF001','IN',20,'GOODS_RECEIPT','GR-01','2026-12-11')""")
+            db.commit()
+        after = self.inventory()
+        self.assertEqual(after["items"][0]["stock"],13)
+        self.assertEqual(after["items"][0]["order_qty"],12)
+        self.assertEqual(after["decision_advisory"]["after_full_vnd"],-24_400_000)
+        self.assertEqual(self.client.get("/api/forecast/inventory?as_of=2026-12-11")
+                         .json()["items"][0]["stock"],33)
+
+    def test_cash_and_history_changes(self):
+        self.inventory()
+        r = self.client.patch("/api/promises/PROM-002",json={"due_date":"2026-12-12"})
+        self.assertEqual(r.status_code,200)
+        self.assertEqual(self.inventory()["decision_advisory"]["level"],"watch")
+        r = self.client.post("/api/bills",json=dict(title="Expense",direction="payable",
+                                                   amount_vnd=20_000_000,due_date="2026-12-12"))
+        self.assertEqual(r.status_code,201)
+        self.assertEqual(self.inventory()["minimum_vnd"],-5_000_000)
+        with closing(connect()) as db:
+            db.executescript("""
+                UPDATE sales_history SET quantity=2;
+                INSERT INTO sales_history(sku,sale_on,quantity) VALUES ('COF001','2026-11-26',900);
+                DELETE FROM purchase_history WHERE po_code='PO-2';
+                UPDATE products SET unit_cost_vnd=500000, safety_stock=8;
+            """)
+        item = self.inventory()["items"][0]
+        self.assertEqual((item["avg_daily"], item["lead_days"], item["reorder_point"],item["cost_vnd"]),
+                         (2,3.5,15,6_000_000))
+
+    def test_negative_stock_is_blocked(self):
+        with closing(connect()) as db:
+            db.execute("UPDATE stock_movements SET quantity=99 WHERE direction='OUT'")
+            db.commit()
+        self.assertEqual(self.client.get("/api/forecast/inventory?as_of=2026-12-10").status_code,409)

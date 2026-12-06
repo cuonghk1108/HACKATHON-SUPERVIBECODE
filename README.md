@@ -7,6 +7,9 @@ Tại thư mục gốc với Python 3.11+, chạy lần lượt
 ```powershell
 python -m pip install -r backend/requirements-test.txt
 python -m pytest -q tests
+# Chạy thử AI03 với sổ riêng
+$env:CASHFLOW_DB_PATH = "backend/data/ai03-demo.sqlite3"
+$env:CASHFLOW_INIT = "demo"
 python -m uvicorn backend.app.main:app --port 8000
 ```
 
@@ -23,7 +26,15 @@ Ngày đầu giữ nguyên số dư SQLite. Sáu ngày sau chỉ cộng lời h�
 
 GET /api/cashflow và POST /api/cashflow/scenarios hỗ trợ hợp đồng FE03. Ví dụ JSON cho POST là `{"as_of":"2026-12-10","promise_id":"PROM-001","delay_days":3}`. baseline giữ đường cơ sở. Mô phỏng không cập nhật lịch gốc.
 
-Kho COF001 dùng dữ liệu mẫu qua inventory_source. Thay dependency này khi có dịch vụ kho. Không có lịch sử giao hàng thì lead_days tạm bằng 0 và lead_history_known=false. Sổ hiện chỉ có trạng thái đã trả hoặc chưa trả, chưa có bảng QR và sao kê nên payment_requests và ledger trả mảng rỗng. Chưa nối giao diện kho hoặc xử lý webhook. Khi thiếu tiền nhưng không cần nhập hàng, API dùng cash_only để tránh báo an toàn.
+### Nguồn dữ liệu và giới hạn tích hợp
+
+Mặc định CASHFLOW_INIT=empty tạo sổ mới có số dư 0. Chỉ đặt demo khi tạo sổ thử nghiệm mới. Không tự nạp mẫu cho sổ cũ, kể cả khi đã xóa dữ liệu. Đổi biến môi trường không đặt lại sổ. Với sổ cũ, sao lưu trước khi nâng cấp. Lần mở đầu bổ sung các bảng còn thiếu trong một giao dịch. Yêu cầu SQLite 3.37+ cho bảng STRICT. Nếu tên cột kho không tương thích, quá trình nâng cấp dừng và hoàn tác thay đổi.
+
+Hợp đồng tạm cho BE01/BE02 nằm ở backend/app/inventory.sql. Bên xuất kho ghi một dòng OUT cho mỗi SKU với source_type=ORDER_FULFILL và source_id là mã đơn trong giao dịch xuất kho. Ràng buộc UNIQUE chặn ghi trùng. Ngày moved_on dùng YYYY-MM-DD theo giờ Việt Nam. Không đưa lịch sử bán vào biến động kho lần thứ hai. AI03 đọc tồn IN trừ OUT đến hết ngày as_of, lấy doanh số lượng trong 14 ngày gồm ngày mốc và trung vị thời gian giao của các đơn đã nhận. Dữ liệu quỹ và kho được đọc trong cùng giao dịch. Ngày mốc không phục dựng số dư tài khoản quá khứ.
+
+Khi thiếu lịch sử bán hoặc giao, thiếu biến động, thiếu ngày phải trả hoặc không có kho, kiểm tra warnings và xử lý decision_advisory=null. Tồn âm trả HTTP 409. inventory_source=sqlite chỉ nguồn đọc. data_mode=demo đánh dấu sổ tạo bằng mẫu. Sổ cũ có data_mode=existing, cần tự kiểm tra nguồn dữ liệu. Bộ kiểm thử ghi biến động trực tiếp bằng SQL thay cho API xuất kho chưa có trên main.
+
+Sổ hiện chỉ có trạng thái đã trả hoặc chưa trả, chưa có bảng QR và sao kê nên payment_requests và ledger trả mảng rỗng. Chưa nối giao diện kho hoặc xử lý webhook. Khi thiếu tiền nhưng không cần nhập hàng, API dùng cash_only để tránh báo an toàn.
 
 fixtures/ai03/reference.jsonl trích từ 1.536 tình huống giả lập AI01 V2, bỏ nội dung tin nhắn. Ba dãy số dư lần lượt là đúng hẹn, trễ toàn bộ 3 ngày và không thu trong kỳ. Lịch sử bán, giao hàng được dựng lại từ tốc độ và thời gian giao tham chiếu. Đây là kiểm thử công thức, chưa đo sai số dự đoán trên doanh nghiệp thật.
 

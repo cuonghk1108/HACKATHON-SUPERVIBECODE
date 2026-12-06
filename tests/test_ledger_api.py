@@ -15,7 +15,7 @@ class LedgerApiTests(unittest.TestCase):
         self.addCleanup(self.temp_dir.cleanup)
         self.environment = patch.dict(
             os.environ,
-            {"CASHFLOW_DB_PATH": str(Path(self.temp_dir.name) / "ledger.sqlite3")},
+            {"CASHFLOW_INIT":"demo", "CASHFLOW_DB_PATH": str(Path(self.temp_dir.name) / "ledger.sqlite3")},
         )
         self.environment.start()
         self.addCleanup(self.environment.stop)
