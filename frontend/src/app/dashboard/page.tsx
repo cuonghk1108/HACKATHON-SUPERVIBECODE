@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ForecastChart } from "@/components/ForecastChart";
 import { QrPanel } from "@/components/QrPanel";
-import { getCashflow, remaining, USE_MOCKS, type Cashflow } from "@/lib/api";
+import { getCashflow, remaining, resetDemo, USE_MOCKS, type Cashflow } from "@/lib/api";
 import { dmy, vnd } from "@/lib/format";
 
 export default function DashboardPage() {
@@ -25,12 +25,25 @@ export default function DashboardPage() {
 
   if (!cf) return error ? <div className="alert err" role="alert">{error}</div> : <p className="muted">Đang tải dòng tiền…</p>;
 
+  async function onReset() {
+    if (!window.confirm("Đặt lại toàn bộ dữ liệu demo về trạng thái ban đầu?")) return;
+    try {
+      await resetDemo();
+      await refresh();
+    } catch (e) {
+      setError(`Không đặt lại được dữ liệu: ${(e as Error).message}`);
+    }
+  }
+
   const receivable = cf.invoices.reduce((t, i) => t + remaining(i), 0);
   const payable = cf.payables.filter((p) => p.status === "open").reduce((t, p) => t + p.amount_vnd, 0);
 
   return (
     <>
-      <h1>Dòng tiền ngày {dmy(cf.as_of)}</h1>
+      <div className="row" style={{ justifyContent: "space-between" }}>
+        <h1>Dòng tiền ngày {dmy(cf.as_of)}</h1>
+        <button className="secondary" onClick={onReset}>Đặt lại demo</button>
+      </div>
       {USE_MOCKS && <div className="alert warn">Đang dùng API giả lập (mock). Mọi số liệu là dữ liệu giả lập.</div>}
       {error && <div className="alert err" role="alert">{error}</div>}
 
