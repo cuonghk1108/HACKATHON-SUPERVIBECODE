@@ -62,6 +62,10 @@ export type Cashflow = {
 };
 /** What-if: one approved promise arrives delay_days later. */
 export type ScenarioRequest = { promise_id: string; delay_days: number };
+export type PaymentRequestCreate = { invoice_id: string; amount_vnd: number };
+/** Simulated provider event sent to POST /payments/webhook. */
+export type WebhookEvent = { transaction_id: string; reference: string; amount_vnd: number };
+export type WebhookResult = { result: "recorded" | "duplicate" | "unknown_reference" | "amount_mismatch" | "request_closed" };
 export type ConfirmRequest = { invoice_id: string; amount_vnd: number; expected_on: string; evidence: string };
 
 export class ApiError extends Error {}
@@ -95,6 +99,15 @@ export const getCashflow = (): Promise<Cashflow> => (USE_MOCKS ? mock.cashflow()
 
 export const runScenario = (req: ScenarioRequest): Promise<{ forecast: ForecastPoint[] }> =>
   USE_MOCKS ? mock.scenario(req) : call("POST", "/cashflow/scenarios", req);
+
+export const createPaymentRequest = (req: PaymentRequestCreate): Promise<PaymentRequest> =>
+  USE_MOCKS ? mock.createRequest(req) : call("POST", "/payment-requests", req);
+
+export const sendPaymentEvent = (ev: WebhookEvent): Promise<WebhookResult> =>
+  USE_MOCKS ? mock.webhook(ev) : call("POST", "/payments/webhook", ev);
+
+/** NOT in FE01: reset endpoint path is a placeholder until Bách ships BE04 reset. */
+export const resetDemo = (): Promise<unknown> => (USE_MOCKS ? mock.reset() : call("POST", "/demo/reset"));
 
 /** Remaining receivable of an invoice. */
 export const remaining = (inv: Invoice) => inv.total_vnd - inv.received_vnd;

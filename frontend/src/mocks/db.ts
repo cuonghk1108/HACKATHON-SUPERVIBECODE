@@ -3,7 +3,7 @@
  * Switched off with NEXT_PUBLIC_USE_MOCKS=false (see src/lib/api.ts).
  * State lives in localStorage so the demo survives a page reload.
  */
-import type { Cashflow, ConfirmRequest, ExtractResponse, ForecastPoint, PaymentPromise, ScenarioRequest } from "../lib/api.ts";
+import type { Cashflow, ConfirmRequest, ExtractResponse, ForecastPoint, PaymentPromise, PaymentRequest, PaymentRequestCreate, ScenarioRequest, WebhookEvent, WebhookResult } from "../lib/api.ts";
 
 export class MockError extends Error {}
 
@@ -131,3 +131,55 @@ export const snapshot = (s: State): Cashflow => {
 };
 export const cashflow = () => later(snapshot(load()));
 export const scenario = (req: ScenarioRequest) => later({ forecast: forecastOf(load(), req) });
+
+export function createRequestSync(s: State, req: PaymentRequestCreate): PaymentRequest {
+  const inv = s.invoices.find((i) => i.invoice_id === req.invoice_id);
+  if (!inv) throw new MockError("Không tìm thấy hóa đơn.");
+  if (!Number.isInteger(req.amount_vnd) || req.amount_vnd <= 0 || req.amount_vnd > inv.total_vnd - inv.received_vnd)
+    throw new MockError("Số tiền QR phải lớn hơn 0 và không vượt phần còn nợ.");
+  const n = s.seq++;
+  const pr: PaymentRequest = { ...req, request_id: `PR-${n}`, reference: `CFG${String(n).padStart(4, "0")}`, status: "pending" };
+  s.payment_requests.push(pr);
+  return pr;
+}
+
+/** Simulated provider event: a transaction is recorded once, mismatches go to review (BE03 criteria). */
+export function webhookSync(s: State, ev: WebhookEvent): WebhookResult {
+  if (s.seen_txn.includes(ev.transaction_id)) return { result: "duplicate" };
+  const pr = s.payment_requests.find((r) => r.reference === ev.reference);
+  if (!pr) return { result: "unknown_reference" };
+  s.seen_txn.push(ev.transaction_id);
+  if (pr.status !== "pending") return { result: "request_closed" };
+  if (ev.amount_vnd !== pr.amount_vnd) {
+    pr.status = "needs_review";
+    return { result: "amount_mismatch" };
+  }
+  const inv = s.invoices.find((i) => i.invoice_id === pr.invoice_id)!;
+  pr.status = "paid";
+  inv.received_vnd += ev.amount_vnd;
+  s.balance_vnd += ev.amount_vnd;
+  s.ledger.push({ source_txn_id: ev.transaction_id, recorded_on: s.as_of, direction: "in", amount_vnd: ev.amount_vnd, invoice_id: inv.invoice_id });
+  // Settle approved promises (earliest first) so received cash leaves the forecast.
+  let left = ev.amount_vnd;
+  for (const p of s.promises.filter((p) => p.invoice_id === inv.invoice_id && p.status === "approved").sort((a, b) => a.expected_on.localeCompare(b.expected_on))) {
+    const take = Math.min(left, p.amount_vnd);
+    left -= take;
+    p.amount_vnd -= take;
+    if (p.amount_vnd === 0) p.status = "completed";
+    else if (take) p.version++;
+  }
+  return { result: "recorded" };
+}
+
+const mutate = <T,>(fn: (s: State) => T) => {
+  const s = load();
+  const out = fn(s);
+  save(s);
+  return later(out);
+};
+export const createRequest = (req: PaymentRequestCreate) => mutate((s) => createRequestSync(s, req));
+export const webhook = (ev: WebhookEvent) => mutate((s) => webhookSync(s, ev));
+export const reset = () => {
+  save(seed());
+  return later({ ok: true });
+};
