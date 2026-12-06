@@ -14,6 +14,7 @@ export function PromiseCard({ promise, invoices, onConfirmed }: { promise: Extra
   const invoice = invoices.find((i) => i.invoice_id === invoiceId);
   const over = invoice ? amount > remaining(invoice) : false;
   const done = state === "done";
+  const manual = promise.confidence === 0; // manual entries are created with confidence 0
 
   async function onConfirm() {
     setState("saving");
@@ -38,9 +39,9 @@ export function PromiseCard({ promise, invoices, onConfirmed }: { promise: Extra
         ) : (
           <span className="badge">Bản nháp chờ duyệt</span>
         )}
-        <span className="muted">Độ tin cậy AI: {Math.round(promise.confidence * 100)}%</span>
+        <span className="muted">{manual ? "Nhập thủ công" : `Độ tin cậy AI: ${Math.round(promise.confidence * 100)}%`}</span>
       </div>
-      <div className="muted">Câu gốc AI trích ra:</div>
+      <div className="muted">{manual ? "Tin nhắn làm căn cứ:" : "Câu gốc AI trích ra:"}</div>
       <blockquote>“{promise.evidence}”</blockquote>
       <div className="row">
         <label>
