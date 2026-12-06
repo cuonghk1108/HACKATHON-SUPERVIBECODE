@@ -1,5 +1,32 @@
 # HACKATHON-SUPERVIBECODE
 
+## AI03 · Dự báo quỹ và cảnh báo nhập hàng
+
+Tại thư mục gốc với Python 3.11+, chạy lần lượt
+
+```powershell
+python -m pip install -r backend/requirements-test.txt
+python -m pytest -q tests
+python -m uvicorn backend.app.main:app --port 8000
+```
+
+Mở [Swagger](http://127.0.0.1:8000/docs) hoặc dùng các liên kết sau khi chạy API với sổ mẫu ban đầu.
+
+| Mốc 10/12/2026 | Đáy quỹ | Nhập 12 thùng | Nhập 6 thùng |
+|---|---:|---:|---:|
+| [Đúng hẹn](http://127.0.0.1:8000/api/forecast/cashflow?as_of=2026-12-10) | −10 triệu | −24,4 triệu | −17,2 triệu |
+| [Trễ 3 ngày](http://127.0.0.1:8000/api/forecast/cashflow?as_of=2026-12-10&promise_id=PROM-001&delay_days=3) | −30 triệu | −44,4 triệu | −37,2 triệu |
+
+[Kho và cảnh báo](http://127.0.0.1:8000/api/forecast/inventory?as_of=2026-12-10) nhận cùng tham số. Đọc items[].formula_explain và decision_advisory. Đợt đầu 6 thùng vẫn thiếu tiền. funding_gap_vnd cho biết phần thiếu nếu trả tiền nhập ngay. collect_first chỉ ra lời hẹn lớn nhất cần đôn đốc, không cộng thêm tiền vào dự báo.
+
+Ngày đầu giữ nguyên số dư SQLite. Sáu ngày sau chỉ cộng lời hẹn đã xếp lịch và trừ khoản phải trả mở đúng hạn. scheduled tương ứng confirmed trong tài liệu. PROM-001 tương ứng P-01. Nếu bỏ as_of, dùng ngày Việt Nam. Thay as_of chỉ đổi mốc tính trên sổ hiện tại, không phục dựng sổ lịch sử.
+
+GET /api/cashflow và POST /api/cashflow/scenarios hỗ trợ hợp đồng FE03. Ví dụ JSON cho POST là `{"as_of":"2026-12-10","promise_id":"PROM-001","delay_days":3}`. baseline giữ đường cơ sở. Mô phỏng không cập nhật lịch gốc.
+
+Kho COF001 dùng dữ liệu mẫu qua inventory_source. Thay dependency này khi có dịch vụ kho. Không có lịch sử giao hàng thì lead_days tạm bằng 0 và lead_history_known=false. Sổ hiện chỉ có trạng thái đã trả hoặc chưa trả, chưa có bảng QR và sao kê nên payment_requests và ledger trả mảng rỗng. Chưa nối giao diện kho hoặc xử lý webhook. Khi thiếu tiền nhưng không cần nhập hàng, API dùng cash_only để tránh báo an toàn.
+
+fixtures/ai03/reference.jsonl trích từ 1.536 tình huống giả lập AI01 V2, bỏ nội dung tin nhắn. Ba dãy số dư lần lượt là đúng hẹn, trễ toàn bộ 3 ngày và không thu trong kỳ. Lịch sử bán, giao hàng được dựng lại từ tốc độ và thời gian giao tham chiếu. Đây là kiểm thử công thức, chưa đo sai số dự đoán trên doanh nghiệp thật.
+
 CashFlow Guard AI • Đội 6 Super Vibecode • AI01 và AI02 — Võ Xuân Cường
 
 ## AI02 · Chạy thử trên máy
