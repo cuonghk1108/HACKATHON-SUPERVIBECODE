@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { PromiseCard } from "@/components/PromiseCard";
 import { extractPromises, getCashflow, USE_MOCKS, type ExtractResponse, type ExtractedPromise, type Invoice } from "@/lib/api";
@@ -14,6 +15,7 @@ export default function ReviewPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [run, setRun] = useState(0); // remounts cards on each extraction
+  const [approved, setApproved] = useState(0);
 
   useEffect(() => {
     getCashflow()
@@ -30,6 +32,7 @@ export default function ReviewPage() {
       setResult(await extractPromises(message));
       setSent(message);
       setRun((r) => r + 1);
+      setApproved(0);
     } catch (e) {
       setError(`Trích xuất lỗi: ${(e as Error).message} Bạn có thể sửa tin nhắn và thử lại.`);
     } finally {
@@ -86,8 +89,16 @@ export default function ReviewPage() {
           )}
 
           {[...result.promises, ...manual].map((p, i) => (
-            <PromiseCard key={`${run}-${i}`} promise={p} invoices={invoices} />
+            <PromiseCard key={`${run}-${i}`} promise={p} invoices={invoices} onConfirmed={() => setApproved((n) => n + 1)} />
           ))}
+
+          {result.promises.length + manual.length > 0 && (
+            <div className={`alert ${approved < result.promises.length + manual.length ? "warn" : "ok"}`} role="status">
+              Đã duyệt {approved}/{result.promises.length + manual.length} khoản.
+              {approved < result.promises.length + manual.length && " Các khoản chưa duyệt giữ trạng thái chờ xác nhận và chưa vào dự báo."}{" "}
+              <Link href="/dashboard">Xem dòng tiền và công nợ →</Link>
+            </div>
+          )}
         </>
       )}
     </>

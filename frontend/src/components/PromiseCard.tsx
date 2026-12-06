@@ -4,7 +4,7 @@ import { confirmPromise, remaining, type ExtractedPromise, type Invoice } from "
 import { dmy, vnd } from "@/lib/format";
 
 /** One extracted promise: evidence next to editable values, then confirm. */
-export function PromiseCard({ promise, invoices }: { promise: ExtractedPromise; invoices: Invoice[] }) {
+export function PromiseCard({ promise, invoices, onConfirmed }: { promise: ExtractedPromise; invoices: Invoice[]; onConfirmed: () => void }) {
   const [amount, setAmount] = useState(promise.amount_vnd);
   const [date, setDate] = useState(promise.expected_on ?? "");
   const [invoiceId, setInvoiceId] = useState(invoices.length === 1 ? invoices[0].invoice_id : "");
@@ -21,6 +21,7 @@ export function PromiseCard({ promise, invoices }: { promise: ExtractedPromise; 
     try {
       await confirmPromise({ invoice_id: invoiceId, amount_vnd: amount, expected_on: date, evidence: promise.evidence });
       setState("done");
+      onConfirmed();
     } catch (e) {
       setError((e as Error).message);
       setState("idle");
