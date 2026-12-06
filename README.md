@@ -21,6 +21,17 @@ npm run dev
 
 Mở http://localhost:3000 và http://127.0.0.1:8000/docs. Cấu hình mẫu bật cả NEXT_PUBLIC_USE_MOCKS và NEXT_PUBLIC_USE_AI02. Frontend gọi FastAPI cho AI01/02, còn sổ công nợ và QR dùng dữ liệu mẫu. Nếu đã có .env.local, đặt cả hai biến thành true và NEXT_PUBLIC_API_BASE=http://127.0.0.1:8000 rồi khởi động lại Next.js.
 
+## Ledger backend · FastAPI + SQLite
+
+The ledger API persists bills and collection promises in `backend/data/cashflow.sqlite3` (override with `CASHFLOW_DB_PATH`). On first use it creates a demo account with 30,000,000 VND, an unpaid 45,000,000 VND customer invoice, and an unpaid 60,000,000 VND supplier invoice due Saturday, 12 December 2026. The customer invoice has a scheduled 20,000,000 VND collection and a separate 25,000,000 VND promise pending date review.
+
+- `GET /api/ledger/summary` and `GET /api/debts` show the account balance and unpaid receivable/payable totals.
+- `GET /api/bills` lists bills; filter with `?direction=receivable` or `?direction=payable`. `POST /api/bills` saves another bill.
+- `GET /api/bills/{bill_id}/promises` lists collection installments. `POST /api/bills/{bill_id}/promises` appends one; omit `due_date` to send it for review.
+- `GET /api/promises/vague` lists promises without a confirmed date. `PATCH /api/promises/{promise_id}` with `{"due_date":"2026-12-14"}` confirms a date.
+
+Amounts are integer VND. Collection promises are schedules, not received cash; they do not reduce the unpaid invoice or increase the bank balance. This demo ledger does not yet record receipts or mark bills paid.
+
 ### Kịch bản kiểm tra
 
 1. Gọi `POST /api/promises/extract` bằng JSON dưới đây. AI01 che tên và điện thoại trước khi AI02 tách từng đợt. Mở đối chiếu đoạn trích với tin đã che.

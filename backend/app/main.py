@@ -3,17 +3,18 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .routers.ai01 import router, get_contacts
-from .routers import ai02
+from .routers import ai02, ledger
 
 app = FastAPI(title="CashFlow Guard AI • AI01 + AI02")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
-    allow_methods=["POST"],
+    allow_methods=["GET", "POST", "PATCH"],
     allow_headers=["Content-Type"],
 )
 app.include_router(router)
 app.include_router(ai02.router)
+app.include_router(ledger.router)
 
 
 def demo_contacts():
