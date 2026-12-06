@@ -34,8 +34,9 @@ export function QrPanel({ cf, onChange }: { cf: Cashflow; onChange: () => Promis
   async function run(key: string, fn: () => Promise<[string, "ok" | "warn" | "err"]>) {
     setBusy(key);
     try {
-      setMsg(await fn());
-      await onChange();
+      const m = await fn();
+      await onChange(); // show the outcome only once the refreshed numbers are on screen
+      setMsg(m);
     } catch (e) {
       setMsg([(e as Error).message, "err"]);
     } finally {
