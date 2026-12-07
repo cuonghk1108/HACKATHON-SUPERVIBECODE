@@ -26,6 +26,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .alert.err { background: #fde2e1; color: #7d1712; border: 1px solid #f3b5b1; }
 .alert.warn { background: #fff6dc; color: #6b4a00; border: 1px solid #f0d58a; }
 .alert.ok { background: #e3f5e9; color: #17643a; border: 1px solid #b2e0c1; }
+.pending { justify-content: space-between; align-items: center; padding: 8px 0; border-top: 1px solid #e6ebf0; }
 blockquote { margin: 0 0 12px; padding: 8px 12px; border-left: 4px solid #1d5fbf; background: #f0f5fc; }
 .muted { color: #6a7685; font-size: 13px; }
 table { width: 100%; border-collapse: collapse; }
