@@ -41,15 +41,21 @@ export default function DashboardPage() {
   const scheduled = cf.promises.filter((p) => p.status === "approved").reduce((t, p) => t + p.amount_vnd, 0);
   const unscheduled = Math.max(receivable - scheduled, 0);
   const pending = cf.pending_promises ?? [];
+  const low = cf.forecast.reduce<Cashflow["forecast"][number] | null>((m, p) => (!m || p.balance_vnd < m.balance_vnd ? p : m), null);
   const payable = cf.payables.filter((p) => p.status === "open").reduce((t, p) => t + p.amount_vnd, 0);
 
   return (
     <>
-      <div className="row" style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-        <h1 style={{ margin: 0 }}>Dòng tiền ngày {dmy(cf.as_of)}</h1>
+      <div className="row" style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+        <h1 style={{ margin: 0, color: low && low.balance_vnd < 0 ? "var(--neg)" : undefined }}>
+          {!low ? "Chưa có dự báo" : low.balance_vnd < 0 ? `Thiếu ${vnd(-low.balance_vnd)} ngày ${dmy(low.date)}` : `Đủ tiền trong ${cf.forecast.length} ngày tới`}
+        </h1>
         {USE_MOCKS ? <button className="secondary" onClick={onReset}>Đặt lại demo</button> : <button onClick={refresh}>Cập nhật sổ</button>}
       </div>
-      {!USE_MOCKS && <p className="muted">SQLite · {cf.data_mode === "demo" ? "Sổ mẫu" : "Sổ hiện tại"} · QR và sao kê chưa kết nối.</p>}
+      <p className="muted" style={{ margin: "0 0 20px" }}>
+        Dự báo nếu khách trả đúng hẹn, tính từ {dmy(cf.as_of)}.{" "}
+        {!USE_MOCKS && `${cf.data_mode === "demo" ? "Sổ mẫu" : "Sổ hiện tại"} trên SQLite. QR và sao kê chưa kết nối.`}
+      </p>
       {USE_MOCKS && <div className="alert warn">Đang dùng API giả lập (mock). Mọi số liệu là dữ liệu giả lập.</div>}
       {error && <div className="alert err" role="alert">{error}</div>}
       {toReview.length > 0 && (
