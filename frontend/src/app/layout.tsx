@@ -1,5 +1,5 @@
 import "./globals.css";
-import Link from "next/link";
+import { Nav } from "@/components/Nav";
 import type { ReactNode } from "react";
 
 export const metadata = { title: "CashFlow Guard AI" };
@@ -10,10 +10,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body>
         <header className="top">
           <strong>CashFlow Guard AI</strong>
-          <nav>
-            <Link href="/">Duyệt lời hẹn</Link>
-            <Link href="/dashboard">Dòng tiền và công nợ</Link>
-          </nav>
+          <Nav />
           <span className="badge warn">Dữ liệu giả lập</span>
         </header>
         <main>{children}</main>

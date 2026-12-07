@@ -3,6 +3,9 @@ body { margin: 0; font: 15px/1.5 system-ui, sans-serif; color: #1c2430; backgrou
 main { max-width: 1040px; margin: 0 auto; padding: 24px 16px 64px; }
 .top { display: flex; gap: 20px; align-items: center; padding: 12px 24px; background: #fff; border-bottom: 1px solid #dde3ea; }
 .top nav { display: flex; gap: 16px; flex: 1; }
+.top nav a { padding: 4px 0; border-bottom: 2px solid transparent; text-decoration: none; }
+.top nav a:hover { border-bottom-color: #b8c2cf; }
+.top nav a[aria-current="page"] { color: #1c2430; font-weight: 600; border-bottom-color: #1d5fbf; }
 a { color: #1d5fbf; }
 h1 { font-size: 22px; margin: 0 0 16px; }
 h2 { font-size: 17px; margin: 0 0 12px; }
