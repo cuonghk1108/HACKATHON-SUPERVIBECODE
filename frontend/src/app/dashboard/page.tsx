@@ -45,8 +45,8 @@ export default function DashboardPage() {
 
   return (
     <>
-      <div className="row" style={{ justifyContent: "space-between" }}>
-        <h1>Dòng tiền ngày {dmy(cf.as_of)}</h1>
+      <div className="row" style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+        <h1 style={{ margin: 0 }}>Dòng tiền ngày {dmy(cf.as_of)}</h1>
         {USE_MOCKS ? <button className="secondary" onClick={onReset}>Đặt lại demo</button> : <button onClick={refresh}>Cập nhật sổ</button>}
       </div>
       {!USE_MOCKS && <p className="muted">SQLite · {cf.data_mode === "demo" ? "Sổ mẫu" : "Sổ hiện tại"} · QR và sao kê chưa kết nối.</p>}
@@ -82,10 +82,10 @@ export default function DashboardPage() {
         </div>
       )}
 
-      <div className="row" style={{ alignItems: "stretch" }}>
-        <div className="card" style={{ flex: 1 }}><div className="muted">Số dư thực</div><h2>{vnd(cf.balance_vnd)}</h2></div>
-        <div className="card" style={{ flex: 1 }}><div className="muted">Công nợ phải thu còn lại</div><h2>{vnd(receivable)}</h2></div>
-        <div className="card" style={{ flex: 1 }}><div className="muted">Khoản phải trả chưa trả</div><h2>{vnd(payable)}</h2></div>
+      <div className="stats">
+        <div className="card"><div className="muted">Số dư thực</div><div className="stat">{vnd(cf.balance_vnd)}</div></div>
+        <div className="card"><div className="muted">Công nợ phải thu còn lại</div><div className="stat">{vnd(receivable)}</div></div>
+        <div className="card"><div className="muted">Khoản phải trả chưa trả</div><div className="stat">{vnd(payable)}</div></div>
       </div>
 
       <ForecastChart stock={cf} forecast={cf.forecast} promises={cf.promises} />
