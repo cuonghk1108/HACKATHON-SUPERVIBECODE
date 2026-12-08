@@ -2,16 +2,15 @@
 
 Next.js 16 + TypeScript + Recharts. Hai màn hình: `/` duyệt lời hẹn, `/dashboard` dòng tiền, công nợ và QR mô phỏng.
 
-## Chạy
+## Chạy từ thư mục gốc
 
-Cần Node ≥ 20.9.
+Cần Node ≥ 20.9, Python ≥ 3.11 và Docker Compose.
 
 ```bash
-cd frontend
 npm ci
-npm test          # kiểm tra nghiệp vụ của mock (số liệu demo, chống cộng trùng, đối soát)
-npm run build
-npm start         # http://localhost:3000
+npm run init      # cài backend, khởi động PostgreSQL, tạo schema và build
+npm run test:frontend
+npm run dev       # http://localhost:3000
 ```
 
 ## Công tắc mock
@@ -26,9 +25,9 @@ Các biến được đọc lúc build. Xem [hướng dẫn AI02](../README.md) 
 
 Khi bật mock, mọi màn hình có dải cảnh báo "API giả lập". Dữ liệu mock lưu trong `localStorage` và trở về trạng thái sạch bằng nút **Đặt lại demo**.
 
-## Chạy với SQLite
+## Chạy với PostgreSQL
 
-Sao chép .env.example thành .env.local trước khi build. Bật FastAPI theo mục AI03 của README gốc. NEXT_PUBLIC_AS_OF=2026-12-10 dùng cho sổ demo, bỏ trống khi dùng ngày hiện tại. Giao diện SQLite không gọi API QR, webhook hoặc reset. Dashboard cho phép duyệt ngày của khoản chờ, xem kho và kiểm tra mức thiếu tiền sau khi tách đơn.
+`npm run init` chỉ tạo `.env.local` nếu chưa có. Bật FastAPI bằng `npm run backend:dev` theo hướng dẫn tại README gốc. `NEXT_PUBLIC_AS_OF=2026-12-10` dùng cho sổ demo, bỏ trống khi dùng ngày hiện tại. Dashboard gọi backend PostgreSQL để duyệt ngày của khoản chờ, xem kho và kiểm tra mức thiếu tiền sau khi tách đơn; QR, webhook và reset vẫn chưa nối với backend.
 
 ## Kịch bản demo chỉ dùng mock (NEXT_PUBLIC_USE_MOCKS=true, NEXT_PUBLIC_USE_AI02=false)
 
