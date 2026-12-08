@@ -50,11 +50,14 @@ export default function DashboardPage() {
         <h1 style={{ margin: 0, color: low && low.balance_vnd < 0 ? "var(--neg)" : undefined }}>
           {!low ? "Chưa có dự báo" : low.balance_vnd < 0 ? `Thiếu ${vnd(-low.balance_vnd)} ngày ${dmy(low.date)}` : `Đủ tiền trong ${cf.forecast.length} ngày tới`}
         </h1>
-        {USE_MOCKS ? <button className="secondary" onClick={onReset}>Đặt lại demo</button> : <button onClick={refresh}>Cập nhật sổ</button>}
+        <span className="row">
+          {!USE_MOCKS && <button onClick={refresh}>Cập nhật sổ</button>}
+          {(USE_MOCKS || cf.data_mode === "demo") && <button className="secondary" onClick={onReset}>Đặt lại demo</button>}
+        </span>
       </div>
       <p className="muted" style={{ margin: "0 0 20px" }}>
         Dự báo nếu khách trả đúng hẹn, tính từ {dmy(cf.as_of)}.{" "}
-        {!USE_MOCKS && `${cf.data_mode === "demo" ? "Sổ mẫu" : "Sổ hiện tại"} trên PostgreSQL. QR và sao kê chưa kết nối.`}
+        {!USE_MOCKS && `${cf.data_mode === "demo" ? "Sổ mẫu" : "Sổ hiện tại"} trên PostgreSQL. QR là thanh toán giả lập.`}
       </p>
       {USE_MOCKS && <div className="alert warn">Đang dùng API giả lập (mock). Mọi số liệu là dữ liệu giả lập.</div>}
       {error && <div className="alert err" role="alert">{error}</div>}
@@ -130,7 +133,7 @@ export default function DashboardPage() {
         )}
       </div>
 
-      {USE_MOCKS && <QrPanel cf={cf} onChange={refresh} />}
+      <QrPanel cf={cf} onChange={refresh} />
 
       <div className="card">
         <h2>Khoản phải trả</h2>
@@ -145,7 +148,7 @@ export default function DashboardPage() {
 
       <div className="card">
         <h2>Sao kê</h2>
-        {!USE_MOCKS ? <p className="muted">Chưa có kết nối sao kê.</p> : cf.ledger.length === 0 ? (
+        {cf.ledger.length === 0 ? (
           <p className="muted">Chưa có giao dịch.</p>
         ) : (
           <table>
