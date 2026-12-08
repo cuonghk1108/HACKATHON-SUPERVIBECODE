@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 const LINKS = [
   { href: "/", label: "Duyệt lời hẹn" },
   { href: "/dashboard", label: "Dòng tiền và công nợ" },
+  { href: "/login", label: "Tài khoản" },
 ];
 
 /** Header nav that marks the current page. */
