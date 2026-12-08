@@ -1,4 +1,4 @@
-/** FastAPI ledger and forecast client. QR/reset are mock-only until BE04. */
+/** FastAPI ledger, forecast, auth and QR client. */
 import type { PIIPreview } from "./ai01";
 import * as mock from "../mocks/db.ts";
 
@@ -78,12 +78,31 @@ export type ConfirmRequest = { invoice_id: string; amount_vnd: number; expected_
 
 export class ApiError extends Error {}
 
+// --- Auth (BE04): bearer token kept in localStorage ---
+const TOKEN_KEY = "cfg-auth-token";
+export type AuthUser = { id: number; email: string };
+export const authToken = () => (typeof localStorage === "undefined" ? null : localStorage.getItem(TOKEN_KEY));
+
+export async function signIn(mode: "login" | "register", email: string, password: string): Promise<AuthUser> {
+  const out = await call<{ token: string; user: AuthUser }>("POST", `/auth/${mode}`, { email, password });
+  localStorage.setItem(TOKEN_KEY, out.token);
+  return out.user;
+}
+export const currentUser = (): Promise<AuthUser> => call("GET", "/auth/me");
+export async function signOut() {
+  await call("POST", "/auth/logout").catch(() => undefined); // 204 has no JSON body
+  localStorage.removeItem(TOKEN_KEY);
+}
+
 async function call<T>(method: "GET" | "POST" | "PATCH", path: string, body?: unknown): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`${API_BASE}/api${path}`, {
       method,
-      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+      headers: {
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        ...(authToken() ? { Authorization: `Bearer ${authToken()}` } : {}),
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
       cache: "no-store",
     });
@@ -91,10 +110,11 @@ async function call<T>(method: "GET" | "POST" | "PATCH", path: string, body?: un
     throw new ApiError("Không kết nối được máy chủ. Kiểm tra backend rồi thử lại.");
   }
   if (!res.ok) {
+    if (res.status === 401) localStorage.removeItem(TOKEN_KEY);
     const detail = await res.json().then((j) => (typeof j?.detail === "string" ? j.detail : ""), () => "");
     throw new ApiError(detail || `Máy chủ trả lỗi ${res.status}.`);
   }
-  return res.json();
+  return res.status === 204 ? (undefined as T) : res.json();
 }
 
 type ExtractionContext = { invoice_id: string; remaining_vnd: number; sent_at: string };
@@ -159,7 +179,6 @@ export const createPaymentRequest = (req: PaymentRequestCreate): Promise<Payment
 export const sendPaymentEvent = (ev: WebhookEvent): Promise<WebhookResult> =>
   USE_MOCKS ? mock.webhook(ev) : call("POST", "/payments/webhook", ev);
 
-/** NOT in FE01: reset endpoint path is a placeholder until Bách ships BE04 reset. */
 export const resetDemo = (): Promise<unknown> => (USE_MOCKS ? mock.reset() : call("POST", "/demo/reset"));
 
 /** Remaining receivable of an invoice. */
