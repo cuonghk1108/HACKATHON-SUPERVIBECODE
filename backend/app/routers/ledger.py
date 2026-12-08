@@ -253,8 +253,12 @@ def unpaid_debts(
 def _unpaid_debt_data(connection: psycopg.Connection):
     rows = connection.execute(
         """
-        SELECT direction, COALESCE(SUM(amount_vnd), 0) AS total_vnd, COUNT(*) AS count
-        FROM bills
+        SELECT direction, COALESCE(SUM(amount_vnd - COALESCE(paid.received_vnd, 0)), 0) AS total_vnd,
+            COUNT(*) AS count
+        FROM bills LEFT JOIN (
+            SELECT bill_id, SUM(amount_vnd) AS received_vnd FROM payment_events
+            WHERE result = 'recorded' GROUP BY bill_id
+        ) paid USING (bill_id)
         WHERE status = 'unpaid'
         GROUP BY direction
         """
