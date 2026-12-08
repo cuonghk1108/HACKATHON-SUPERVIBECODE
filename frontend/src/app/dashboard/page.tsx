@@ -48,7 +48,7 @@ export default function DashboardPage() {
         <h1>Dòng tiền ngày {dmy(cf.as_of)}</h1>
         {USE_MOCKS ? <button className="secondary" onClick={onReset}>Đặt lại demo</button> : <button onClick={refresh}>Cập nhật sổ</button>}
       </div>
-      {!USE_MOCKS && <p className="muted">SQLite · {cf.data_mode === "demo" ? "Sổ mẫu" : "Sổ hiện tại"} · QR và sao kê chưa kết nối.</p>}
+      {!USE_MOCKS && <p className="muted">PostgreSQL · {cf.data_mode === "demo" ? "Sổ mẫu" : "Sổ hiện tại"} · QR và sao kê chưa kết nối.</p>}
       {cf.pending_promises?.map(p => <form key={p.promise_id} className="card row" onSubmit={async e => {
         e.preventDefault();
         const day = String(new FormData(e.currentTarget).get("day"));
