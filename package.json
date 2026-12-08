@@ -1,0 +1,37 @@
+{
+  "name": "cashflow-guard-ai",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20.9"
+  },
+  "scripts": {
+    "init": "python scripts/init_project.py",
+    "backend:install": "python scripts/init_project.py --backend-only",
+    "docker:install": "winget install --id Docker.DockerDesktop --exact --accept-source-agreements --accept-package-agreements",
+    "setup:windows": "npm run backend:install && npm run docker:install",
+    "dev": "cd frontend && next dev -p 3000",
+    "build": "cd frontend && next build",
+    "start": "cd frontend && next start -p 3000",
+    "backend:dev": "python scripts/run_python.py -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --env-file backend/.env",
+    "db:up": "docker compose up -d --wait",
+    "db:down": "docker compose down",
+    "db:setup": "python scripts/run_python.py -m backend.app.database",
+    "db:migrate:sqlite": "python scripts/run_python.py scripts/migrate_sqlite_to_postgres.py",
+    "test:frontend": "node --test frontend/src/mocks/db.test.ts",
+    "test:backend": "python scripts/run_python.py -m pytest -q tests",
+    "test": "npm run test:frontend && npm run test:backend"
+  },
+  "dependencies": {
+    "next": "16.5.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "recharts": "3.11.3"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "typescript": "7.0.2"
+  }
+}

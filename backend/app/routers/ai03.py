@@ -19,8 +19,8 @@ def read_state(anchor):
         account = db.execute("SELECT balance_vnd FROM accounts WHERE id=1").fetchone()
         if account is None:
             raise HTTPException(409, "Chưa có số dư tài khoản.")
-        balance = account[0]
-        mode = db.execute("SELECT mode FROM ai03_schema WHERE version=1").fetchone()[0]
+        balance = account["balance_vnd"]
+        mode = db.execute("SELECT mode FROM ai03_schema WHERE version=1").fetchone()["mode"]
         items, stock_warnings = read_inventory(db, anchor)
         bills = [dict(row) for row in db.execute("SELECT * FROM bills ORDER BY bill_id")]
         schedule = [dict(row) for row in db.execute(
@@ -36,12 +36,14 @@ def read_state(anchor):
         if row["direction"] == "receivable":
             remaining[key] = 0 if paid else amount
             invoices.append(dict(invoice_id=key, customer_id=row["title"], total_vnd=amount,
-                                 received_vnd=amount if paid else 0, due_on=row["due_date"] or ""))
+                                 received_vnd=amount if paid else 0,
+                                 due_on=row["due_date"].isoformat() if row["due_date"] else ""))
         else:
             if not paid and not row["due_date"]:
                 warnings.append(f"{key} chưa có hạn trả, chưa tính vào dự báo.")
             payables.append(dict(payable_id=key, description=row["title"], amount_vnd=amount,
-                                 due_on=row["due_date"] or "", status="paid" if paid else "open"))
+                                 due_on=row["due_date"].isoformat() if row["due_date"] else "",
+                                 status="paid" if paid else "open"))
     pending = []
     for row in schedule:
         key = row["bill_id"]
@@ -52,7 +54,8 @@ def read_state(anchor):
         amount = min(row["amount_vnd"], remaining[key])
         remaining[key] -= amount
         promises.append(dict(invoice_id=key, promise_id=row["promise_id"], amount_vnd=amount,
-                             expected_on=row["due_date"], status="approved", version=1, evidence=""))
+                             expected_on=row["due_date"].isoformat(), status="approved",
+                             version=1, evidence=""))
     state = dict(pending_promises=pending, data_mode=mode, balance_vnd=balance, invoices=invoices, promises=promises, payables=payables,
                 warnings=warnings, ledger=[], payment_requests=[])
     return state, items, stock_warnings
@@ -75,7 +78,7 @@ def calculate(as_of, promise_id, delay_days):
     state["warnings"].extend(warnings)
     advisory = None if state["warnings"] else build_decision_advisory(result, metrics)
     return dict(**state, as_of=anchor.isoformat(), baseline=base, **result,
-                inventory_source="sqlite", items=metrics, decision_advisory=advisory)
+                inventory_source="postgresql", items=metrics, decision_advisory=advisory)
 
 
 @router.get("/forecast/cashflow")

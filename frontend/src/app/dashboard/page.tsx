@@ -54,7 +54,7 @@ export default function DashboardPage() {
       </div>
       <p className="muted" style={{ margin: "0 0 20px" }}>
         Dự báo nếu khách trả đúng hẹn, tính từ {dmy(cf.as_of)}.{" "}
-        {!USE_MOCKS && `${cf.data_mode === "demo" ? "Sổ mẫu" : "Sổ hiện tại"} trên SQLite. QR và sao kê chưa kết nối.`}
+        {!USE_MOCKS && `${cf.data_mode === "demo" ? "Sổ mẫu" : "Sổ hiện tại"} trên PostgreSQL. QR và sao kê chưa kết nối.`}
       </p>
       {USE_MOCKS && <div className="alert warn">Đang dùng API giả lập (mock). Mọi số liệu là dữ liệu giả lập.</div>}
       {error && <div className="alert err" role="alert">{error}</div>}

@@ -1,23 +1,18 @@
-"""Exercise the API against isolated on-disk databases, not mocked forecasts."""
-import os
-import sqlite3
-import tempfile
+"""Exercise the API against isolated PostgreSQL schemas, not mocked forecasts."""
 import unittest
 from contextlib import closing
-from pathlib import Path
-from unittest.mock import patch
+import psycopg
 
 from fastapi.testclient import TestClient
 
 from backend.app.database import connect
 from backend.app.main import app
+from tests.postgres_test_utils import isolated_postgres_schema
 
 
 class Integration(unittest.TestCase):
     def setUp(self):
-        folder = self.enterContext(tempfile.TemporaryDirectory())
-        self.path = str(Path(folder) / "test.db")
-        self.enterContext(patch.dict(os.environ, CASHFLOW_DB_PATH=self.path, CASHFLOW_INIT="demo"))
+        self.enterContext(isolated_postgres_schema())
         self.client = self.enterContext(TestClient(app))
 
     def inventory(self):
@@ -42,27 +37,33 @@ class Integration(unittest.TestCase):
     def test_no_seed_on_reopen(self):
         self.inventory()
         with closing(connect()) as db:
-            db.executescript("DELETE FROM promises; DELETE FROM bills; DELETE FROM stock_movements;"
-                             "UPDATE accounts SET balance_vnd=777")
+            db.execute("DELETE FROM promises")
+            db.execute("DELETE FROM bills")
+            db.execute("DELETE FROM stock_movements")
+            db.execute("UPDATE accounts SET balance_vnd=777")
+            db.commit()
         result = self.inventory()
         self.assertEqual(result["minimum_vnd"], 777)
         self.assertIsNone(result["decision_advisory"])
         self.assertEqual(self.client.get("/api/bills").json(), [])
 
     def test_new_empty_and_existing_database(self):
-        os.environ["CASHFLOW_INIT"] = "empty"
-        self.assertEqual(self.inventory()["items"], [])
-        self.assertEqual(self.inventory()["minimum_vnd"], 0)
-        with closing(connect()) as db:
-            db.executescript("DROP TABLE ai03_schema; DROP TABLE stock_movements;"
-                             "DROP TABLE sales_history; DROP TABLE purchase_history; DROP TABLE products;"
-                             "UPDATE accounts SET balance_vnd=123456")
-        os.environ["CASHFLOW_INIT"] = "demo"
-        migrated = self.inventory()
-        self.assertEqual(migrated["data_mode"], "existing")
-        self.assertEqual(migrated["minimum_vnd"], 123456)
-        self.assertEqual(migrated["items"], [])
-        self.assertIsNone(migrated["decision_advisory"])
+        with isolated_postgres_schema("empty"):
+            self.assertEqual(self.inventory()["items"], [])
+            self.assertEqual(self.inventory()["minimum_vnd"], 0)
+            with closing(connect()) as db:
+                db.execute("DROP TABLE ai03_schema")
+                db.execute("DROP TABLE stock_movements CASCADE")
+                db.execute("DROP TABLE sales_history CASCADE")
+                db.execute("DROP TABLE purchase_history CASCADE")
+                db.execute("DROP TABLE products CASCADE")
+                db.execute("UPDATE accounts SET balance_vnd=123456")
+                db.commit()
+            migrated = self.inventory()
+            self.assertEqual(migrated["data_mode"], "existing")
+            self.assertEqual(migrated["minimum_vnd"], 123456)
+            self.assertEqual(migrated["items"], [])
+            self.assertIsNone(migrated["decision_advisory"])
 
     def test_fulfillment_and_replay(self):
         with closing(connect()) as db:
@@ -75,7 +76,7 @@ class Integration(unittest.TestCase):
                      VALUES ('COF001','OUT',15,'ORDER_FULFILL','ORD-001','2026-12-10')"""
             db.execute(sql)
             db.commit()
-            with self.assertRaises(sqlite3.IntegrityError):
+            with self.assertRaises(psycopg.errors.UniqueViolation):
                 db.execute(sql)
             db.rollback()
             db.execute("""INSERT INTO stock_movements(sku,direction,quantity,source_type,source_id,moved_on)
@@ -98,12 +99,13 @@ class Integration(unittest.TestCase):
         self.assertEqual(r.status_code,201)
         self.assertEqual(self.inventory()["minimum_vnd"],-5_000_000)
         with closing(connect()) as db:
-            db.executescript("""
-                UPDATE sales_history SET quantity=2;
-                INSERT INTO sales_history(sku,sale_on,quantity) VALUES ('COF001','2026-11-26',900);
-                DELETE FROM purchase_history WHERE po_code='PO-2';
-                UPDATE products SET unit_cost_vnd=500000, safety_stock=8;
-            """)
+            db.execute("UPDATE sales_history SET quantity=2")
+            db.execute(
+                "INSERT INTO sales_history(sku,sale_on,quantity) VALUES ('COF001','2026-11-26',900)"
+            )
+            db.execute("DELETE FROM purchase_history WHERE po_code='PO-2'")
+            db.execute("UPDATE products SET unit_cost_vnd=500000, safety_stock=8")
+            db.commit()
         item = self.inventory()["items"][0]
         self.assertEqual((item["avg_daily"], item["lead_days"], item["reorder_point"],item["cost_vnd"]),
                          (2,3.5,15,6_000_000))
