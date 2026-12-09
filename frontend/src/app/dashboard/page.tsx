@@ -40,24 +40,25 @@ export default function DashboardPage() {
   const toReview = cf.payment_requests.filter((r) => r.status === "needs_review");
   const scheduled = cf.promises.filter((p) => p.status === "approved").reduce((t, p) => t + p.amount_vnd, 0);
   const unscheduled = Math.max(receivable - scheduled, 0);
+  const pending = cf.pending_promises ?? [];
+  const low = cf.forecast.reduce<Cashflow["forecast"][number] | null>((m, p) => (!m || p.balance_vnd < m.balance_vnd ? p : m), null);
   const payable = cf.payables.filter((p) => p.status === "open").reduce((t, p) => t + p.amount_vnd, 0);
 
   return (
     <>
-      <div className="row" style={{ justifyContent: "space-between" }}>
-        <h1>Dòng tiền ngày {dmy(cf.as_of)}</h1>
-        {USE_MOCKS ? <button className="secondary" onClick={onReset}>Đặt lại demo</button> : <button onClick={refresh}>Cập nhật sổ</button>}
+      <div className="row" style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+        <h1 style={{ margin: 0, color: low && low.balance_vnd < 0 ? "var(--neg)" : undefined }}>
+          {!low ? "Chưa có dự báo" : low.balance_vnd < 0 ? `Thiếu ${vnd(-low.balance_vnd)} ngày ${dmy(low.date)}` : `Đủ tiền trong ${cf.forecast.length} ngày tới`}
+        </h1>
+        <span className="row">
+          {!USE_MOCKS && <button onClick={refresh}>Cập nhật sổ</button>}
+          {(USE_MOCKS || cf.data_mode === "demo") && <button className="secondary" onClick={onReset}>Đặt lại demo</button>}
+        </span>
       </div>
-      {!USE_MOCKS && <p className="muted">PostgreSQL · {cf.data_mode === "demo" ? "Sổ mẫu" : "Sổ hiện tại"} · QR và sao kê chưa kết nối.</p>}
-      {cf.pending_promises?.map(p => <form key={p.promise_id} className="card row" onSubmit={async e => {
-        e.preventDefault();
-        const day = String(new FormData(e.currentTarget).get("day"));
-        try { await reviewDue(p.promise_id, day); await refresh(); }
-        catch (err) { setError((err as Error).message); }
-      }}>
-        <label>{p.bill_id} · {vnd(p.amount_vnd)} · Ngày thu <input type="date" name="day" required /></label>
-        <button type="submit">Duyệt ngày hẹn</button>
-      </form>)}
+      <p className="muted" style={{ margin: "0 0 20px" }}>
+        Dự báo nếu khách trả đúng hẹn, tính từ {dmy(cf.as_of)}.{" "}
+        {!USE_MOCKS && `${cf.data_mode === "demo" ? "Sổ mẫu" : "Sổ hiện tại"} trên PostgreSQL. QR là thanh toán giả lập.`}
+      </p>
       {USE_MOCKS && <div className="alert warn">Đang dùng API giả lập (mock). Mọi số liệu là dữ liệu giả lập.</div>}
       {error && <div className="alert err" role="alert">{error}</div>}
       {toReview.length > 0 && (
@@ -67,14 +68,33 @@ export default function DashboardPage() {
       )}
       {unscheduled > 0 && (
         <div className="alert warn">
-          {vnd(unscheduled)} công nợ chưa có ngày hẹn đã duyệt nên chưa đưa vào dự báo. <Link href="/">Duyệt lời hẹn</Link> để làm rõ.
+          {vnd(unscheduled)} công nợ chưa có ngày hẹn đã duyệt nên chưa đưa vào dự báo. {pending.length ? <a href="#pending">Nhập ngày thu</a> : <Link href="/">Duyệt lời hẹn</Link>} để làm rõ.
         </div>
       )}
 
-      <div className="row" style={{ alignItems: "stretch" }}>
-        <div className="card" style={{ flex: 1 }}><div className="muted">Số dư thực</div><h2>{vnd(cf.balance_vnd)}</h2></div>
-        <div className="card" style={{ flex: 1 }}><div className="muted">Công nợ phải thu còn lại</div><h2>{vnd(receivable)}</h2></div>
-        <div className="card" style={{ flex: 1 }}><div className="muted">Khoản phải trả chưa trả</div><h2>{vnd(payable)}</h2></div>
+      {pending.length > 0 && (
+        <div className="card" id="pending">
+          <h2>Lời hẹn chờ ngày thu</h2>
+          <p className="muted">Khách chưa nói rõ ngày. Nhập ngày đã thống nhất để đưa khoản này vào dự báo.</p>
+          {pending.map((p) => (
+            <form key={p.promise_id} className="row pending" onSubmit={async (e) => {
+              e.preventDefault();
+              const day = String(new FormData(e.currentTarget).get("day"));
+              try { await reviewDue(p.promise_id, day); await refresh(); }
+              catch (err) { setError((err as Error).message); }
+            }}>
+              <span>{p.bill_id} · <strong>{vnd(p.amount_vnd)}</strong> <span className="badge warn">Chờ xác nhận</span></span>
+              <label>Ngày thu <input type="date" name="day" min={cf.as_of} required /></label>
+              <button type="submit">Duyệt ngày hẹn</button>
+            </form>
+          ))}
+        </div>
+      )}
+
+      <div className="stats">
+        <div className="card"><div className="muted">Số dư thực</div><div className="stat">{vnd(cf.balance_vnd)}</div></div>
+        <div className="card"><div className="muted">Công nợ phải thu còn lại</div><div className="stat">{vnd(receivable)}</div></div>
+        <div className="card"><div className="muted">Khoản phải trả chưa trả</div><div className="stat">{vnd(payable)}</div></div>
       </div>
 
       <ForecastChart stock={cf} forecast={cf.forecast} promises={cf.promises} />
@@ -113,7 +133,7 @@ export default function DashboardPage() {
         )}
       </div>
 
-      {USE_MOCKS && <QrPanel cf={cf} onChange={refresh} />}
+      <QrPanel cf={cf} onChange={refresh} />
 
       <div className="card">
         <h2>Khoản phải trả</h2>
@@ -128,7 +148,7 @@ export default function DashboardPage() {
 
       <div className="card">
         <h2>Sao kê</h2>
-        {!USE_MOCKS ? <p className="muted">Chưa có kết nối sao kê.</p> : cf.ledger.length === 0 ? (
+        {cf.ledger.length === 0 ? (
           <p className="muted">Chưa có giao dịch.</p>
         ) : (
           <table>
