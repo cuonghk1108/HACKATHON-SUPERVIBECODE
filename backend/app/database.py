@@ -14,7 +14,9 @@ DEFAULT_DATABASE_URL = "postgresql://cashflow:cashflow-local-only@localhost:5433
 SCHEMA_FILES = (
     Path(__file__).with_name("schema.sql"),
     Path(__file__).with_name("inventory.sql"),
+    Path(__file__).with_name("payments.sql"),
 )
+PAYMENT_TABLES = {"users", "sessions", "payment_requests", "payment_events"}
 REQUIRED_COLUMNS = {
     "accounts": {"id", "balance_vnd"},
     "bills": {"bill_id", "title", "direction", "amount_vnd", "due_date", "status", "created_at"},
@@ -61,9 +63,16 @@ def execute_many(
         cursor.executemany(query, params)
 
 
+def run_schema(connection: psycopg.Connection, schema_files: Iterable[Path]) -> None:
+    for schema_file in schema_files:
+        for statement in schema_file.read_text(encoding="utf-8").split(";"):
+            if statement.strip():
+                connection.execute(statement)
+
+
 def initialize(connection: psycopg.Connection) -> None:
     tables = table_names(connection)
-    if schema_ready(connection, tables):
+    if schema_ready(connection, tables) and PAYMENT_TABLES <= tables:
         validate_schema(connection)
         connection.commit()
         return
@@ -71,15 +80,14 @@ def initialize(connection: psycopg.Connection) -> None:
     connection.execute("SELECT pg_advisory_xact_lock(%s)", (SCHEMA_LOCK_ID,))
     tables = table_names(connection)
     if schema_ready(connection, tables):
+        # Databases created before auth/QR only gain the new, empty tables.
+        run_schema(connection, SCHEMA_FILES[-1:])
         validate_schema(connection)
         connection.commit()
         return
 
     previous_data = bool(tables)
-    for schema_file in SCHEMA_FILES:
-        for statement in schema_file.read_text(encoding="utf-8").split(";"):
-            if statement.strip():
-                connection.execute(statement)
+    run_schema(connection, SCHEMA_FILES)
 
     validate_schema(connection)
 
