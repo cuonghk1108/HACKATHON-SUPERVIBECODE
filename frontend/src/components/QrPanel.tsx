@@ -1,7 +1,18 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import QRCode from "qrcode";
 import { createPaymentRequest, remaining, sendPaymentEvent, type Cashflow, type PaymentRequest, type WebhookResult } from "@/lib/api";
 import { dmy, vnd } from "@/lib/format";
+import { vietqrPayload } from "@/lib/vietqr";
+
+/** Scannable VietQR image for one payment request. */
+function VietQr({ pr }: { pr: PaymentRequest }) {
+  const [src, setSrc] = useState("");
+  useEffect(() => {
+    QRCode.toDataURL(vietqrPayload(pr.amount_vnd, pr.reference), { margin: 1, width: 128 }).then(setSrc, () => setSrc(""));
+  }, [pr.amount_vnd, pr.reference]);
+  return src ? <img src={src} width={96} height={96} alt={`VietQR ${vnd(pr.amount_vnd)}, nội dung ${pr.reference}`} /> : <div className="qr">QR</div>;
+}
 
 const OUTCOME: Record<WebhookResult["result"], [string, "ok" | "warn" | "err"]> = {
   recorded: ["Đã ghi nhận thanh toán. Số dư, công nợ và dự báo đã cập nhật.", "ok"],
@@ -91,7 +102,8 @@ export function QrPanel({ cf, onChange }: { cf: Cashflow; onChange: () => Promis
             {cf.payment_requests.map((pr) => (
               <tr key={pr.request_id}>
                 <td>
-                  <div className="qr" aria-label={`QR mô phỏng, mã ${pr.reference}`}>QR<br /><strong>{pr.reference}</strong></div>
+                  <VietQr pr={pr} />
+                  <div><strong>{pr.reference}</strong></div>
                 </td>
                 <td>{pr.invoice_id}</td>
                 <td className="num">{vnd(pr.amount_vnd)}</td>
@@ -109,7 +121,7 @@ export function QrPanel({ cf, onChange }: { cf: Cashflow; onChange: () => Promis
           </tbody>
         </table>
       )}
-      <p className="muted">QR và sự kiện thanh toán là mô phỏng, không chuyển tiền thật. Ngày ghi nhận: {dmy(cf.as_of)}.</p>
+      <p className="muted">Mã VietQR chuẩn NAPAS, quét được bằng app ngân hàng (tài khoản nhận là tài khoản demo). Sự kiện thanh toán là mô phỏng, không chuyển tiền thật. Ngày ghi nhận: {dmy(cf.as_of)}.</p>
     </div>
   );
 }
