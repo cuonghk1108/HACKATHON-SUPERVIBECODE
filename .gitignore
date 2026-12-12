@@ -6,6 +6,7 @@ __pycache__/
 .env.*
 !.env.example
 node_modules/
+frontend/public/chat-ocr/
 .next/
 backend/data/
 *.sqlite3*

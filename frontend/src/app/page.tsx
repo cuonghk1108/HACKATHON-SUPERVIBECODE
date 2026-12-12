@@ -5,6 +5,8 @@ import { PromiseCard } from "@/components/PromiseCard";
 import { extractPromises, getCashflow, remaining, USE_MOCKS, USE_AI02, API_BASE, type ExtractResponse, type ExtractedPromise, type Invoice } from "@/lib/api";
 import { previewPII } from "@/lib/ai01";
 import { InboundDraft } from "@/components/InboundDraft";
+import { ChatScreenshot } from "@/components/ChatScreenshot";
+import { ZaloInbox } from "@/components/ZaloInbox";
 
 const DEMO_MESSAGE = "Thứ Sáu này chị Lan (0912345678) trả trước 20 triệu, phần còn lại tuần sau";
 
@@ -20,6 +22,7 @@ export default function ReviewPage() {
   const [approved, setApproved] = useState(0);
   const [invoiceId, setInvoiceId] = useState("");
   const [sentOn, setSentOn] = useState("");
+  const [oaTimestamp, setOaTimestamp] = useState("");
   const [preview, setPreview] = useState("");
   const selected = invoices.find((inv) => inv.invoice_id === invoiceId);
 
@@ -41,7 +44,8 @@ export default function ReviewPage() {
     setManual([]);
     try {
       setResult(await extractPromises(message, selected && sentOn ? {
-        invoice_id: selected.invoice_id, remaining_vnd: remaining(selected), sent_at: sentOn + "T09:00:00+07:00",
+        invoice_id: selected.invoice_id, remaining_vnd: remaining(selected),
+        sent_at: oaTimestamp.slice(0,10) === sentOn ? oaTimestamp : sentOn + "T09:00:00+07:00",
       } : undefined));
       setSent(message);
       setRun((r) => r + 1);
@@ -60,6 +64,13 @@ export default function ReviewPage() {
   return (
     <>
       <h1>Duyệt lời hẹn thanh toán</h1>
+      {USE_AI02 && <ZaloInbox disabled={loading} onUse={m=>{
+        setMessage(m.masked); setOaTimestamp(m.sent_at); setSentOn(m.sent_at.slice(0,10)); setInvoiceId("");
+        setPreview(""); setResult(null); setError("");
+      }}/>}
+      <ChatScreenshot disabled={loading} onUse={text => {
+        setMessage(text); setPreview(""); setResult(null); setError(""); setSentOn(""); setOaTimestamp("");
+      }} />
       {USE_MOCKS && <div className="alert warn">{USE_AI02 ? "AI02 kết nối FastAPI. Công nợ và QR dùng dữ liệu mẫu." : "Đang dùng API giả lập. Kết quả AI và số liệu là dữ liệu mẫu."}</div>}
       <div className="card">
         <label>
