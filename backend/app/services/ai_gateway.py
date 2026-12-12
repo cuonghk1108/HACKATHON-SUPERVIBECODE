@@ -1,9 +1,13 @@
 """Server-side gateway. A configured provider is called once per extraction."""
 import asyncio
 import os
+from contextvars import ContextVar
 
 from openai import APIError, APITimeoutError, AsyncOpenAI
 from pydantic import ValidationError
+
+# Optional usage collector for the evaluation runner. No message content is stored.
+usage_log = ContextVar("usage_log", default=None)
 
 
 class ManualReview(Exception):
@@ -26,6 +30,9 @@ async def parse_structured(instructions, content, schema, seconds):
                     text_format=schema,
                     store=False,
                 )
+                collector = usage_log.get()
+                if collector is not None:
+                    collector.append(response.usage.model_dump() if response.usage else None)
                 if response.status != "completed" or response.output_parsed is None:
                     raise ManualReview("AI_INCOMPLETE", "Kết quả chưa đầy đủ. Vui lòng nhập tay.")
                 return response.output_parsed

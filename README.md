@@ -67,6 +67,18 @@ Các lệnh tiện ích:
 
 Compose dùng tài khoản và mật khẩu mẫu chỉ dành cho phát triển cục bộ. Không sử dụng các giá trị này cho môi trường production. Để kết nối tới PostgreSQL khác, chỉnh `DATABASE_URL` trong `backend/.env`. Không xóa volume Compose nếu muốn giữ dữ liệu PostgreSQL.
 
+## AI04 · Đánh giá 20 tin nhắn
+
+Từ thư mục gốc, cài `backend/requirements-test.txt` rồi chạy `python scripts/eval_ai_20.py`.
+Xem [báo cáo](docs/ai_eval_report.md) và [dữ liệu từng ca](docs/ai_eval_report.json).
+Chương trình mặc định chạy local. Để đo OpenAI trên cùng dữ liệu giả lập, cấu hình
+OPENAI_API_KEY trong môi trường rồi chạy với `--mode auto --out work/eval-provider`.
+Truyền đơn giá VNĐ cho một triệu token qua `--input-vnd-per-million`,
+`--cached-vnd-per-million` và `--output-vnd-per-million` để tính phí từ usage thực.
+Phép quy đổi giả định một tin cho mỗi đơn. Thiếu usage hoặc đơn giá thì báo chi phí chưa xác định.
+Ngưỡng theo PDF là đúng tiền ≥95%, đúng ngày cụ thể ≥90%, an toàn khi cần duyệt
+và bảo toàn PII/tiền 100%, độ trễ trung bình dưới 2.500 ms. Lệnh trả mã lỗi khi trượt ngưỡng.
+
 ## AI03 · Dự báo quỹ và cảnh báo nhập hàng
 
 Sau khi chạy bước khởi tạo ở trên, bật PostgreSQL và chạy API/frontend như hướng dẫn. Để tạo một cơ sở dữ liệu PostgreSQL mới với dữ liệu mẫu, đặt `CASHFLOW_INIT=demo` trong `backend/.env` trước lần chạy đầu tiên; mặc định là `empty`. Biến này chỉ có hiệu lực khi tạo schema lần đầu, không nạp lại dữ liệu vào database đã có.

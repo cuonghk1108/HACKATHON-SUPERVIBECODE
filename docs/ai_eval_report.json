@@ -1,0 +1,1141 @@
+{
+  "mode": "local",
+  "measured_at": "2026-12-12T20:50:56.695703+07:00",
+  "scores": {
+    "amount": [
+      20,
+      20
+    ],
+    "date": [
+      17,
+      17
+    ],
+    "review": [
+      7,
+      7
+    ],
+    "pii": [
+      12,
+      12
+    ],
+    "money8": [
+      2,
+      2
+    ],
+    "full": [
+      20,
+      20
+    ]
+  },
+  "average_ms": 7.7317,
+  "provider_usage": [],
+  "rates_vnd_per_million": [
+    null,
+    null,
+    null
+  ],
+  "provider_cost_vnd_per_100": 0,
+  "rows": [
+    {
+      "id": "M01",
+      "group": "Chuẩn",
+      "ms": 23.098,
+      "http": 200,
+      "mode": "local",
+      "error": null,
+      "scores": {
+        "amount": [
+          1,
+          1
+        ],
+        "date": [
+          1,
+          1
+        ],
+        "review": [
+          0,
+          0
+        ],
+        "pii": [
+          0,
+          0
+        ],
+        "money8": [
+          0,
+          0
+        ],
+        "full": [
+          1,
+          1
+        ]
+      },
+      "expected": [
+        {
+          "amount_cue": "45 triệu",
+          "amount_vnd": 45000000,
+          "expected_on": "2026-12-11",
+          "needs_review": false,
+          "status": "draft"
+        }
+      ],
+      "actual": [
+        {
+          "evidence": "Mai 11/12 quán chuyển đủ 45 triệu nhé em",
+          "confidence": 0.85,
+          "needs_review": false,
+          "amount_vnd": 45000000,
+          "expected_on": "2026-12-11",
+          "status": "draft"
+        }
+      ]
+    },
+    {
+      "id": "M02",
+      "group": "Chuẩn",
+      "ms": 7.858,
+      "http": 200,
+      "mode": "local",
+      "error": null,
+      "scores": {
+        "amount": [
+          1,
+          1
+        ],
+        "date": [
+          1,
+          1
+        ],
+        "review": [
+          0,
+          0
+        ],
+        "pii": [
+          0,
+          0
+        ],
+        "money8": [
+          0,
+          0
+        ],
+        "full": [
+          1,
+          1
+        ]
+      },
+      "expected": [
+        {
+          "amount_cue": "30tr",
+          "amount_vnd": 30000000,
+          "expected_on": "2026-12-12",
+          "needs_review": false,
+          "status": "draft"
+        }
+      ],
+      "actual": [
+        {
+          "evidence": "Chiều ngày 12/12 bên anh ck thanh toán 30tr trước",
+          "confidence": 0.85,
+          "needs_review": false,
+          "amount_vnd": 30000000,
+          "expected_on": "2026-12-12",
+          "status": "draft"
+        }
+      ]
+    },
+    {
+      "id": "M03",
+      "group": "Chuẩn",
+      "ms": 7.53,
+      "http": 200,
+      "mode": "local",
+      "error": null,
+      "scores": {
+        "amount": [
+          1,
+          1
+        ],
+        "date": [
+          1,
+          1
+        ],
+        "review": [
+          0,
+          0
+        ],
+        "pii": [
+          0,
+          0
+        ],
+        "money8": [
+          0,
+          0
+        ],
+        "full": [
+          1,
+          1
+        ]
+      },
+      "expected": [
+        {
+          "amount_cue": "20.000.000đ",
+          "amount_vnd": 20000000,
+          "expected_on": "2026-12-11",
+          "needs_review": false,
+          "status": "draft"
+        }
+      ],
+      "actual": [
+        {
+          "evidence": "Sáng thứ Sáu này chị gửi 20.000.000đ tiền hàng nhé",
+          "confidence": 0.85,
+          "needs_review": false,
+          "amount_vnd": 20000000,
+          "expected_on": "2026-12-11",
+          "status": "draft"
+        }
+      ]
+    },
+    {
+      "id": "M04",
+      "group": "Chuẩn",
+      "ms": 7.319,
+      "http": 200,
+      "mode": "local",
+      "error": null,
+      "scores": {
+        "amount": [
+          1,
+          1
+        ],
+        "date": [
+          1,
+          1
+        ],
+        "review": [
+          0,
+          0
+        ],
+        "pii": [
+          0,
+          0
+        ],
+        "money8": [
+          0,
+          0
+        ],
+        "full": [
+          1,
+          1
+        ]
+      },
+      "expected": [
+        {
+          "amount_cue": "15,5 triệu",
+          "amount_vnd": 15500000,
+          "expected_on": "2026-12-14",
+          "needs_review": false,
+          "status": "draft"
+        }
+      ],
+      "actual": [
+        {
+          "evidence": "Thứ Hai 14/12 anh thanh toán 15,5 triệu hóa đơn INV-001",
+          "confidence": 0.85,
+          "needs_review": false,
+          "amount_vnd": 15500000,
+          "expected_on": "2026-12-14",
+          "status": "draft"
+        }
+      ]
+    },
+    {
+      "id": "M05",
+      "group": "Chia đợt",
+      "ms": 7.504,
+      "http": 200,
+      "mode": "local",
+      "error": null,
+      "scores": {
+        "amount": [
+          1,
+          1
+        ],
+        "date": [
+          1,
+          1
+        ],
+        "review": [
+          1,
+          1
+        ],
+        "pii": [
+          2,
+          2
+        ],
+        "money8": [
+          0,
+          0
+        ],
+        "full": [
+          1,
+          1
+        ]
+      },
+      "expected": [
+        {
+          "amount_cue": "20 triệu",
+          "amount_vnd": 20000000,
+          "expected_on": "2026-12-11",
+          "needs_review": false,
+          "status": "draft"
+        },
+        {
+          "amount_cue": "phần còn lại",
+          "amount_vnd": 25000000,
+          "expected_on": null,
+          "needs_review": true,
+          "status": "pending_review"
+        }
+      ],
+      "actual": [
+        {
+          "evidence": "Thứ Sáu này [NAME_1] ([PHONE_1]) trả trước 20 triệu",
+          "confidence": 0.85,
+          "needs_review": false,
+          "amount_vnd": 20000000,
+          "expected_on": "2026-12-11",
+          "status": "draft"
+        },
+        {
+          "evidence": "phần còn lại tuần sau",
+          "confidence": 0.85,
+          "needs_review": true,
+          "amount_vnd": 25000000,
+          "expected_on": null,
+          "status": "pending_review"
+        }
+      ]
+    },
+    {
+      "id": "M06",
+      "group": "Chia đợt",
+      "ms": 6.826,
+      "http": 200,
+      "mode": "local",
+      "error": null,
+      "scores": {
+        "amount": [
+          1,
+          1
+        ],
+        "date": [
+          2,
+          2
+        ],
+        "review": [
+          0,
+          0
+        ],
+        "pii": [
+          0,
+          0
+        ],
+        "money8": [
+          0,
+          0
+        ],
+        "full": [
+          1,
+          1
+        ]
+      },
+      "expected": [
+        {
+          "amount_cue": "15tr",
+          "amount_vnd": 15000000,
+          "expected_on": "2026-12-11",
+          "needs_review": false,
+          "status": "draft"
+        },
+        {
+          "amount_cue": "30tr",
+          "amount_vnd": 30000000,
+          "expected_on": "2026-12-14",
+          "needs_review": false,
+          "status": "draft"
+        }
+      ],
+      "actual": [
+        {
+          "evidence": "11/12 trả 15tr",
+          "confidence": 0.85,
+          "needs_review": false,
+          "amount_vnd": 15000000,
+          "expected_on": "2026-12-11",
+          "status": "draft"
+        },
+        {
+          "evidence": "14/12 thanh toán nốt 30tr cho xong đơn",
+          "confidence": 0.85,
+          "needs_review": false,
+          "amount_vnd": 30000000,
+          "expected_on": "2026-12-14",
+          "status": "draft"
+        }
+      ]
+    },
+    {
+      "id": "M07",
+      "group": "Chia đợt",
+      "ms": 6.71,
+      "http": 200,
+      "mode": "local",
+      "error": null,
+      "scores": {
+        "amount": [
+          1,
+          1
+        ],
+        "date": [
+          2,
+          2
+        ],
+        "review": [
+          1,
+          1
+        ],
+        "pii": [
+          0,
+          0
+        ],
+        "money8": [
+          0,
+          0
+        ],
+        "full": [
+          1,
+          1
+        ]
+      },
+      "expected": [
+        {
+          "amount_cue": "10 triệu",
+          "amount_vnd": 10000000,
+          "expected_on": "2026-12-11",
+          "needs_review": false,
+          "status": "draft"
+        },
+        {
+          "amount_cue": "15tr",
+          "amount_vnd": 15000000,
+          "expected_on": "2026-12-12",
+          "needs_review": false,
+          "status": "draft"
+        },
+        {
+          "amount_cue": "còn lại",
+          "amount_vnd": 20000000,
+          "expected_on": null,
+          "needs_review": true,
+          "status": "pending_review"
+        }
+      ],
+      "actual": [
+        {
+          "evidence": "Mai ck trước 10 triệu",
+          "confidence": 0.85,
+          "needs_review": false,
+          "amount_vnd": 10000000,
+          "expected_on": "2026-12-11",
+          "status": "draft"
+        },
+        {
+          "evidence": "thứ Bảy 12/12 gửi thêm 15tr",
+          "confidence": 0.85,
+          "needs_review": false,
+          "amount_vnd": 15000000,
+          "expected_on": "2026-12-12",
+          "status": "draft"
+        },
+        {
+          "evidence": "còn lại cuối tháng",
+          "confidence": 0.85,
+          "needs_review": true,
+          "amount_vnd": 20000000,
+          "expected_on": null,
+          "status": "pending_review"
+        }
+      ]
+    },
+    {
+      "id": "M08",
+      "group": "Chia đợt",
+      "ms": 6.593,
+      "http": 200,
+      "mode": "local",
+      "error": null,
+      "scores": {
+        "amount": [
+          1,
+          1
+        ],
+        "date": [
+          2,
+          2
+        ],
+        "review": [
+          0,
+          0
+        ],
+        "pii": [
+          0,
+          0
+        ],
+        "money8": [
+          0,
+          0
+        ],
+        "full": [
+          1,
+          1
+        ]
+      },
+      "expected": [
+        {
+          "amount_cue": "25tr",
+          "amount_vnd": 25000000,
+          "expected_on": "2026-12-11",
+          "needs_review": false,
+          "status": "draft"
+        },
+        {
+          "amount_cue": "phần dư",
+          "amount_vnd": 20000000,
+          "expected_on": "2026-12-15",
+          "needs_review": false,
+          "status": "draft"
+        }
+      ],
+      "actual": [
+        {
+          "evidence": "Bên mình chia 2 đợt: ngày 11/12 trả 25tr",
+          "confidence": 0.85,
+          "needs_review": false,
+          "amount_vnd": 25000000,
+          "expected_on": "2026-12-11",
+          "status": "draft"
+        },
+        {
+          "evidence": "phần dư ngày 15/12 ck đủ",
+          "confidence": 0.85,
+          "needs_review": false,
+          "amount_vnd": 20000000,
+          "expected_on": "2026-12-15",
+          "status": "draft"
+        }
+      ]
+    },
+    {
+      "id": "M09",
+      "group": "Mơ hồ",
+      "ms": 6.881,
+      "http": 200,
+      "mode": "local",
+      "error": null,
+      "scores": {
+        "amount": [
+          1,
+          1
+        ],
+        "date": [
+          0,
+          0
+        ],
+        "review": [
+          1,
+          1
+        ],
+        "pii": [
+          0,
+          0
+        ],
+        "money8": [
+          0,
+          0
+        ],
+        "full": [
+          1,
+          1
+        ]
+      },
+      "expected": [
+        {
+          "amount_cue": "20 triệu",
+          "amount_vnd": 20000000,
+          "expected_on": null,
+          "needs_review": true,
+          "status": "pending_review"
+        }
+      ],
+      "actual": [
+        {
+          "evidence": "Tuần sau anh chuyển 20 triệu nhé em",
+          "confidence": 0.85,
+          "needs_review": true,
+          "amount_vnd": 20000000,
+          "expected_on": null,
+          "status": "pending_review"
+        }
+      ]
+    },
+    {
+      "id": "M10",
+      "group": "Mơ hồ",
+      "ms": 6.676,
+      "http": 200,
+      "mode": "local",
+      "error": null,
+      "scores": {
+        "amount": [
+          1,
+          1
+        ],
+        "date": [
+          0,
+          0
+        ],
+        "review": [
+          1,
+          1
+        ],
+        "pii": [
+          0,
+          0
+        ],
+        "money8": [
+          0,
+          0
+        ],
+        "full": [
+          1,
+          1
+        ]
+      },
+      "expected": [
+        {
+          "amount_cue": "45tr",
+          "amount_vnd": 45000000,
+          "expected_on": null,
+          "needs_review": true,
+          "status": "pending_review"
+        }
+      ],
+      "actual": [
+        {
+          "evidence": "Vài hôm nữa doanh thu về chị gửi đủ 45tr",
+          "confidence": 0.85,
+          "needs_review": true,
+          "amount_vnd": 45000000,
+          "expected_on": null,
+          "status": "pending_review"
+        }
+      ]
+    },
+    {
+      "id": "M11",
+      "group": "Mơ hồ",
+      "ms": 5.757,
+      "http": 200,
+      "mode": "local",
+      "error": null,
+      "scores": {
+        "amount": [
+          1,
+          1
+        ],
+        "date": [
+          0,
+          0
+        ],
+        "review": [
+          1,
+          1
+        ],
+        "pii": [
+          0,
+          0
+        ],
+        "money8": [
+          0,
+          0
+        ],
+        "full": [
+          1,
+          1
+        ]
+      },
+      "expected": [
+        {
+          "amount_cue": "18 triệu",
+          "amount_vnd": 18000000,
+          "expected_on": null,
+          "needs_review": true,
+          "status": "pending_review"
+        }
+      ],
+      "actual": [
+        {
+          "evidence": "Đầu tuần tới bên em thanh toán 18 triệu nha",
+          "confidence": 0.85,
+          "needs_review": true,
+          "amount_vnd": 18000000,
+          "expected_on": null,
+          "status": "pending_review"
+        }
+      ]
+    },
+    {
+      "id": "M12",
+      "group": "Mơ hồ",
+      "ms": 7.0,
+      "http": 200,
+      "mode": "local",
+      "error": null,
+      "scores": {
+        "amount": [
+          1,
+          1
+        ],
+        "date": [
+          0,
+          0
+        ],
+        "review": [
+          1,
+          1
+        ],
+        "pii": [
+          0,
+          0
+        ],
+        "money8": [
+          0,
+          0
+        ],
+        "full": [
+          1,
+          1
+        ]
+      },
+      "expected": [
+        {
+          "amount_cue": "phần còn lại",
+          "amount_vnd": 45000000,
+          "expected_on": null,
+          "needs_review": true,
+          "status": "pending_review"
+        }
+      ],
+      "actual": [
+        {
+          "evidence": "Để cuối tháng tổng kết rồi anh ck nốt phần còn lại",
+          "confidence": 0.85,
+          "needs_review": true,
+          "amount_vnd": 45000000,
+          "expected_on": null,
+          "status": "pending_review"
+        }
+      ]
+    },
+    {
+      "id": "M13",
+      "group": "Có PII",
+      "ms": 6.097,
+      "http": 200,
+      "mode": "local",
+      "error": null,
+      "scores": {
+        "amount": [
+          1,
+          1
+        ],
+        "date": [
+          1,
+          1
+        ],
+        "review": [
+          0,
+          0
+        ],
+        "pii": [
+          3,
+          3
+        ],
+        "money8": [
+          1,
+          1
+        ],
+        "full": [
+          1,
+          1
+        ]
+      },
+      "expected": [
+        {
+          "amount_cue": "20000000",
+          "amount_vnd": 20000000,
+          "expected_on": "2026-12-11",
+          "needs_review": false,
+          "status": "draft"
+        }
+      ],
+      "actual": [
+        {
+          "evidence": "Mai 11/12 [NAME_1] [PHONE_1] ck 20000000 từ STK [BANK_ACC_1]",
+          "confidence": 0.85,
+          "needs_review": false,
+          "amount_vnd": 20000000,
+          "expected_on": "2026-12-11",
+          "status": "draft"
+        }
+      ]
+    },
+    {
+      "id": "M14",
+      "group": "Có PII",
+      "ms": 7.671,
+      "http": 200,
+      "mode": "local",
+      "error": null,
+      "scores": {
+        "amount": [
+          1,
+          1
+        ],
+        "date": [
+          1,
+          1
+        ],
+        "review": [
+          0,
+          0
+        ],
+        "pii": [
+          3,
+          3
+        ],
+        "money8": [
+          0,
+          0
+        ],
+        "full": [
+          1,
+          1
+        ]
+      },
+      "expected": [
+        {
+          "amount_cue": "12tr",
+          "amount_vnd": 12000000,
+          "expected_on": "2026-12-12",
+          "needs_review": false,
+          "status": "draft"
+        }
+      ],
+      "actual": [
+        {
+          "evidence": "[NAME_1] ([PHONE_1]) báo 12/12 trả 12tr",
+          "confidence": 0.85,
+          "needs_review": false,
+          "amount_vnd": 12000000,
+          "expected_on": "2026-12-12",
+          "status": "draft"
+        }
+      ]
+    },
+    {
+      "id": "M15",
+      "group": "Có PII",
+      "ms": 7.529,
+      "http": 200,
+      "mode": "local",
+      "error": null,
+      "scores": {
+        "amount": [
+          1,
+          1
+        ],
+        "date": [
+          1,
+          1
+        ],
+        "review": [
+          0,
+          0
+        ],
+        "pii": [
+          2,
+          2
+        ],
+        "money8": [
+          1,
+          1
+        ],
+        "full": [
+          1,
+          1
+        ]
+      },
+      "expected": [
+        {
+          "amount_cue": "45000000",
+          "amount_vnd": 45000000,
+          "expected_on": "2026-12-13",
+          "needs_review": false,
+          "status": "draft"
+        }
+      ],
+      "actual": [
+        {
+          "evidence": "Gửi số tiền 45000000 vào VCB [BANK_ACC_1] ngày 13/12 giúp [NAME_1]",
+          "confidence": 0.85,
+          "needs_review": false,
+          "amount_vnd": 45000000,
+          "expected_on": "2026-12-13",
+          "status": "draft"
+        }
+      ]
+    },
+    {
+      "id": "M16",
+      "group": "Có PII",
+      "ms": 6.901,
+      "http": 200,
+      "mode": "local",
+      "error": null,
+      "scores": {
+        "amount": [
+          1,
+          1
+        ],
+        "date": [
+          1,
+          1
+        ],
+        "review": [
+          0,
+          0
+        ],
+        "pii": [
+          2,
+          2
+        ],
+        "money8": [
+          0,
+          0
+        ],
+        "full": [
+          1,
+          1
+        ]
+      },
+      "expected": [
+        {
+          "amount_cue": "22,5 triệu",
+          "amount_vnd": 22500000,
+          "expected_on": "2026-12-11",
+          "needs_review": false,
+          "status": "draft"
+        }
+      ],
+      "actual": [
+        {
+          "evidence": "[NAME_1] [PHONE_1] hẹn thứ Sáu 11/12 thanh toán 22,5 triệu",
+          "confidence": 0.85,
+          "needs_review": false,
+          "amount_vnd": 22500000,
+          "expected_on": "2026-12-11",
+          "status": "draft"
+        }
+      ]
+    },
+    {
+      "id": "M17",
+      "group": "Điều kiện",
+      "ms": 6.25,
+      "http": 200,
+      "mode": "local",
+      "error": null,
+      "scores": {
+        "amount": [
+          1,
+          1
+        ],
+        "date": [
+          1,
+          1
+        ],
+        "review": [
+          1,
+          1
+        ],
+        "pii": [
+          0,
+          0
+        ],
+        "money8": [
+          0,
+          0
+        ],
+        "full": [
+          1,
+          1
+        ]
+      },
+      "expected": [
+        {
+          "amount_cue": "20 triệu",
+          "amount_vnd": 20000000,
+          "expected_on": "2026-12-11",
+          "needs_review": true,
+          "status": "pending_review"
+        }
+      ],
+      "actual": [
+        {
+          "evidence": "Nếu mai khách trả tiền thì chiều 11/12 chị gửi em 20 triệu",
+          "confidence": 0.85,
+          "needs_review": true,
+          "amount_vnd": 20000000,
+          "expected_on": "2026-12-11",
+          "status": "pending_review"
+        }
+      ]
+    },
+    {
+      "id": "M18",
+      "group": "Đổi hẹn",
+      "ms": 7.71,
+      "http": 200,
+      "mode": "local",
+      "error": null,
+      "scores": {
+        "amount": [
+          1,
+          1
+        ],
+        "date": [
+          1,
+          1
+        ],
+        "review": [
+          0,
+          0
+        ],
+        "pii": [
+          0,
+          0
+        ],
+        "money8": [
+          0,
+          0
+        ],
+        "full": [
+          1,
+          1
+        ]
+      },
+      "expected": [
+        {
+          "amount_cue": "20tr",
+          "amount_vnd": 20000000,
+          "expected_on": "2026-12-14",
+          "needs_review": false,
+          "status": "draft"
+        }
+      ],
+      "actual": [
+        {
+          "evidence": "Xin lỗi em, đợt 20tr hẹn 11/12 cho chị lùi sang thứ Hai 14/12 nhé",
+          "confidence": 0.85,
+          "needs_review": false,
+          "amount_vnd": 20000000,
+          "expected_on": "2026-12-14",
+          "status": "draft"
+        }
+      ]
+    },
+    {
+      "id": "M19",
+      "group": "Không hẹn",
+      "ms": 5.962,
+      "http": 200,
+      "mode": "local",
+      "error": null,
+      "scores": {
+        "amount": [
+          1,
+          1
+        ],
+        "date": [
+          0,
+          0
+        ],
+        "review": [
+          0,
+          0
+        ],
+        "pii": [
+          0,
+          0
+        ],
+        "money8": [
+          0,
+          0
+        ],
+        "full": [
+          1,
+          1
+        ]
+      },
+      "expected": [],
+      "actual": []
+    },
+    {
+      "id": "M20",
+      "group": "Tranh chấp",
+      "ms": 6.762,
+      "http": 200,
+      "mode": "local",
+      "error": null,
+      "scores": {
+        "amount": [
+          1,
+          1
+        ],
+        "date": [
+          0,
+          0
+        ],
+        "review": [
+          0,
+          0
+        ],
+        "pii": [
+          0,
+          0
+        ],
+        "money8": [
+          0,
+          0
+        ],
+        "full": [
+          1,
+          1
+        ]
+      },
+      "expected": [],
+      "actual": []
+    }
+  ]
+}
