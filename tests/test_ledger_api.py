@@ -1,24 +1,14 @@
-import os
-import tempfile
 import unittest
-from pathlib import Path
-from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
 from backend.app.main import app
+from tests.postgres_test_utils import isolated_postgres_schema
 
 
 class LedgerApiTests(unittest.TestCase):
     def setUp(self):
-        self.temp_dir = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp_dir.cleanup)
-        self.environment = patch.dict(
-            os.environ,
-            {"CASHFLOW_INIT":"demo", "CASHFLOW_DB_PATH": str(Path(self.temp_dir.name) / "ledger.sqlite3")},
-        )
-        self.environment.start()
-        self.addCleanup(self.environment.stop)
+        self.enterContext(isolated_postgres_schema())
         self.client = TestClient(app)
         self.addCleanup(self.client.close)
 

@@ -7,3 +7,4 @@ python-dotenv>=1,<2
 pypdf>=6,<8
 pypdfium2>=4.30,<6
 pillow>=11,<14
+psycopg[binary]>=3.2,<4

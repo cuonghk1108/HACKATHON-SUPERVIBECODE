@@ -1,11 +1,12 @@
 """Persistent bills, payment promises, and unpaid-debt endpoints."""
-import sqlite3
 from datetime import date, datetime, timezone
 from typing import Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+import psycopg
+from psycopg import errors
 
 from ..database import get_connection
 
@@ -70,11 +71,11 @@ def timestamp() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def bill_from_row(row: sqlite3.Row) -> Bill:
+def bill_from_row(row: dict) -> Bill:
     return Bill(**dict(row))
 
 
-def promise_from_row(row: sqlite3.Row) -> Promise:
+def promise_from_row(row: dict) -> Promise:
     return Promise(**dict(row))
 
 
@@ -82,12 +83,12 @@ def promise_from_row(row: sqlite3.Row) -> Promise:
 def list_bills(
     response: Response,
     direction: Direction | None = None,
-    connection: sqlite3.Connection = Depends(get_connection),
+    connection: psycopg.Connection = Depends(get_connection),
 ):
     response.headers["Cache-Control"] = "no-store"
     if direction:
         rows = connection.execute(
-            "SELECT * FROM bills WHERE direction = ? ORDER BY created_at, bill_id",
+            "SELECT * FROM bills WHERE direction = %s ORDER BY created_at, bill_id",
             (direction,),
         ).fetchall()
     else:
@@ -101,7 +102,7 @@ def list_bills(
 def create_bill(
     payload: BillInput,
     response: Response,
-    connection: sqlite3.Connection = Depends(get_connection),
+    connection: psycopg.Connection = Depends(get_connection),
 ):
     bill_id = payload.bill_id or f"BILL-{uuid4().hex[:12].upper()}"
     try:
@@ -109,22 +110,22 @@ def create_bill(
             """
             INSERT INTO bills
                 (bill_id, title, direction, amount_vnd, due_date, created_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s, %s)
             """,
             (
                 bill_id,
                 payload.title.strip(),
                 payload.direction,
                 payload.amount_vnd,
-                payload.due_date.isoformat() if payload.due_date else None,
+                payload.due_date,
                 timestamp(),
             ),
         )
-    except sqlite3.IntegrityError:
+    except errors.UniqueViolation:
         raise HTTPException(409, "Mã hóa đơn đã tồn tại.") from None
     response.headers["Cache-Control"] = "no-store"
     row = connection.execute(
-        "SELECT * FROM bills WHERE bill_id = ?", (bill_id,)
+        "SELECT * FROM bills WHERE bill_id = %s", (bill_id,)
     ).fetchone()
     return bill_from_row(row)
 
@@ -133,16 +134,16 @@ def create_bill(
 def list_promises(
     bill_id: str,
     response: Response,
-    connection: sqlite3.Connection = Depends(get_connection),
+    connection: psycopg.Connection = Depends(get_connection),
 ):
     response.headers["Cache-Control"] = "no-store"
     bill = connection.execute(
-        "SELECT bill_id FROM bills WHERE bill_id = ?", (bill_id,)
+        "SELECT bill_id FROM bills WHERE bill_id = %s", (bill_id,)
     ).fetchone()
     if bill is None:
         raise HTTPException(404, "Không tìm thấy hóa đơn.")
     rows = connection.execute(
-        "SELECT * FROM promises WHERE bill_id = ? ORDER BY created_at, promise_id",
+        "SELECT * FROM promises WHERE bill_id = %s ORDER BY created_at, promise_id",
         (bill_id,),
     ).fetchall()
     return [promise_from_row(row) for row in rows]
@@ -155,11 +156,11 @@ def append_promise(
     bill_id: str,
     payload: PromiseInput,
     response: Response,
-    connection: sqlite3.Connection = Depends(get_connection),
+    connection: psycopg.Connection = Depends(get_connection),
 ):
-    connection.execute("BEGIN IMMEDIATE")
+    connection.execute("BEGIN")
     bill = connection.execute(
-        "SELECT * FROM bills WHERE bill_id = ?", (bill_id,)
+        "SELECT * FROM bills WHERE bill_id = %s FOR UPDATE", (bill_id,)
     ).fetchone()
     if bill is None:
         raise HTTPException(404, "Không tìm thấy hóa đơn.")
@@ -167,20 +168,20 @@ def append_promise(
         raise HTTPException(409, "Chỉ có thể thêm lịch thu cho hóa đơn phải thu chưa thanh toán.")
 
     allocated = connection.execute(
-        "SELECT COALESCE(SUM(amount_vnd), 0) AS total FROM promises WHERE bill_id = ?",
+        "SELECT COALESCE(SUM(amount_vnd), 0) AS total FROM promises WHERE bill_id = %s",
         (bill_id,),
     ).fetchone()["total"]
     if allocated + payload.amount_vnd > bill["amount_vnd"]:
         raise HTTPException(409, "Tổng lịch thu vượt quá giá trị hóa đơn.")
 
     promise_id = f"PROM-{uuid4().hex[:12].upper()}"
-    due_date = payload.due_date.isoformat() if payload.due_date else None
+    due_date = payload.due_date
     status = "scheduled" if due_date else "pending_review"
     connection.execute(
         """
         INSERT INTO promises
             (promise_id, bill_id, amount_vnd, due_date, status, source_message, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
         """,
         (
             promise_id,
@@ -194,7 +195,7 @@ def append_promise(
     )
     response.headers["Cache-Control"] = "no-store"
     row = connection.execute(
-        "SELECT * FROM promises WHERE promise_id = ?", (promise_id,)
+        "SELECT * FROM promises WHERE promise_id = %s", (promise_id,)
     ).fetchone()
     return promise_from_row(row)
 
@@ -202,7 +203,7 @@ def append_promise(
 @router.get("/promises/vague", response_model=list[Promise])
 def list_vague_promises(
     response: Response,
-    connection: sqlite3.Connection = Depends(get_connection),
+    connection: psycopg.Connection = Depends(get_connection),
 ):
     response.headers["Cache-Control"] = "no-store"
     rows = connection.execute(
@@ -220,22 +221,22 @@ def review_vague_promise(
     promise_id: str,
     payload: ReviewPromiseInput,
     response: Response,
-    connection: sqlite3.Connection = Depends(get_connection),
+    connection: psycopg.Connection = Depends(get_connection),
 ):
     response.headers["Cache-Control"] = "no-store"
     row = connection.execute(
-        "SELECT * FROM promises WHERE promise_id = ?", (promise_id,)
+        "SELECT * FROM promises WHERE promise_id = %s", (promise_id,)
     ).fetchone()
     if row is None:
         raise HTTPException(404, "Không tìm thấy lời hẹn.")
     if row["status"] != "pending_review":
         raise HTTPException(409, "Lời hẹn này không cần xác minh ngày.")
     connection.execute(
-        "UPDATE promises SET due_date = ?, status = 'scheduled' WHERE promise_id = ?",
-        (payload.due_date.isoformat(), promise_id),
+        "UPDATE promises SET due_date = %s, status = 'scheduled' WHERE promise_id = %s",
+        (payload.due_date, promise_id),
     )
     updated = connection.execute(
-        "SELECT * FROM promises WHERE promise_id = ?", (promise_id,)
+        "SELECT * FROM promises WHERE promise_id = %s", (promise_id,)
     ).fetchone()
     return promise_from_row(updated)
 
@@ -243,17 +244,21 @@ def review_vague_promise(
 @router.get("/debts")
 def unpaid_debts(
     response: Response,
-    connection: sqlite3.Connection = Depends(get_connection),
+    connection: psycopg.Connection = Depends(get_connection),
 ):
     response.headers["Cache-Control"] = "no-store"
     return _unpaid_debt_data(connection)
 
 
-def _unpaid_debt_data(connection: sqlite3.Connection):
+def _unpaid_debt_data(connection: psycopg.Connection):
     rows = connection.execute(
         """
-        SELECT direction, COALESCE(SUM(amount_vnd), 0) AS total_vnd, COUNT(*) AS count
-        FROM bills
+        SELECT direction, COALESCE(SUM(amount_vnd - COALESCE(paid.received_vnd, 0)), 0) AS total_vnd,
+            COUNT(*) AS count
+        FROM bills LEFT JOIN (
+            SELECT bill_id, SUM(amount_vnd) AS received_vnd FROM payment_events
+            WHERE result = 'recorded' GROUP BY bill_id
+        ) paid USING (bill_id)
         WHERE status = 'unpaid'
         GROUP BY direction
         """
@@ -279,7 +284,7 @@ def _unpaid_debt_data(connection: sqlite3.Connection):
 @router.get("/ledger/summary")
 def ledger_summary(
     response: Response,
-    connection: sqlite3.Connection = Depends(get_connection),
+    connection: psycopg.Connection = Depends(get_connection),
 ):
     response.headers["Cache-Control"] = "no-store"
     debts = _unpaid_debt_data(connection)

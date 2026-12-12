@@ -5,6 +5,7 @@ import { PromiseCard } from "@/components/PromiseCard";
 import { extractPromises, getCashflow, remaining, USE_MOCKS, USE_AI02, API_BASE, type ExtractResponse, type ExtractedPromise, type Invoice } from "@/lib/api";
 import { previewPII } from "@/lib/ai01";
 import { InboundDraft } from "@/components/InboundDraft";
+import { vnd } from "@/lib/format";
 
 const DEMO_MESSAGE = "Thứ Sáu này chị Lan (0912345678) trả trước 20 triệu, phần còn lại tuần sau";
 
@@ -72,7 +73,7 @@ export default function ReviewPage() {
           <label>Hóa đơn
             <select disabled={loading} value={invoiceId} onChange={e => {setInvoiceId(e.target.value); setResult(null);}}>
               <option value="">Chọn hóa đơn</option>
-              {invoices.map(inv => <option key={inv.invoice_id} value={inv.invoice_id}>{inv.invoice_id} · {remaining(inv).toLocaleString("vi-VN")} đ</option>)}
+              {invoices.map(inv => <option key={inv.invoice_id} value={inv.invoice_id}>{inv.invoice_id} · {vnd(remaining(inv))}</option>)}
             </select>
           </label>
           <label>Ngày gửi tại Việt Nam
