@@ -19,7 +19,7 @@ Các biến được đọc lúc build. Xem [hướng dẫn AI02](../README.md) 
 
 | Biến | Mặc định | Ý nghĩa |
 |---|---|---|
-| `NEXT_PUBLIC_USE_MOCKS` | `true` | `true`: dùng `src/mocks/db.ts` trong trình duyệt. `false`: gọi FastAPI thật. |
+| `NEXT_PUBLIC_USE_MOCKS` | `false` | `false` hoặc bỏ trống: gọi FastAPI thật. `true`: dùng `src/mocks/db.ts` trong trình duyệt. |
 | `NEXT_PUBLIC_USE_AI02` | `false` | Bật trong .env.example để gọi AI thật khi sổ và QR dùng mock. |
 | `NEXT_PUBLIC_API_BASE` | rỗng | Origin FastAPI, ví dụ `http://127.0.0.1:8000`. |
 

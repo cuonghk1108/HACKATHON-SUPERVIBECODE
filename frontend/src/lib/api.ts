@@ -3,7 +3,8 @@ import type { PIIPreview } from "./ai01";
 import * as mock from "../mocks/db.ts";
 
 /** AI02 can run independently while the ledger is still simulated. */
-export const USE_MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS !== "false";
+// Real FastAPI by default; the in-browser mock only when explicitly asked for.
+export const USE_MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS === "true";
 export const USE_AI02 = !USE_MOCKS || process.env.NEXT_PUBLIC_USE_AI02 === "true";
 export const API_BASE = (process.env.NEXT_PUBLIC_API_BASE ?? "").replace(/\/$/, "");
 
