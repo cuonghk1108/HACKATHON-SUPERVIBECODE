@@ -27,7 +27,7 @@ Khi bật mock, mọi màn hình có dải cảnh báo "API giả lập". Dữ l
 
 ## Chạy với PostgreSQL
 
-`npm run init` chỉ tạo `.env.local` nếu chưa có. Bật FastAPI bằng `npm run backend:dev` theo hướng dẫn tại README gốc. `NEXT_PUBLIC_AS_OF=2026-12-10` dùng cho sổ demo, bỏ trống khi dùng ngày hiện tại. Dashboard gọi backend PostgreSQL để duyệt ngày của khoản chờ, xem kho và kiểm tra mức thiếu tiền sau khi tách đơn; QR, webhook và reset vẫn chưa nối với backend.
+`npm run init` chỉ tạo `.env.local` nếu chưa có. Bật FastAPI bằng `npm run backend:dev` theo hướng dẫn tại README gốc. `NEXT_PUBLIC_AS_OF=2026-12-10` dùng cho sổ demo, bỏ trống khi dùng ngày hiện tại. Dashboard gọi backend PostgreSQL cho sổ, khoản chờ, kho, what-if, QR (`/payment-requests`), webhook (`/payments/webhook`) và đặt lại demo (`/demo/reset`). QR hiển thị theo chuẩn VietQR; đặt `NEXT_PUBLIC_VIETQR_BIN` và `NEXT_PUBLIC_VIETQR_ACCOUNT` để dùng tài khoản thật.
 
 ## Kịch bản demo chỉ dùng mock (NEXT_PUBLIC_USE_MOCKS=true, NEXT_PUBLIC_USE_AI02=false)
 
@@ -49,3 +49,10 @@ Khi bật mock, mọi màn hình có dải cảnh báo "API giả lập". Dữ l
 | PATCH /api/promises/{promise_id} | due_date | Duyệt lịch chờ |
 | GET /api/cashflow | as_of | Sổ, khoản chờ, dự báo, kho, cảnh báo |
 | POST /api/cashflow/scenarios | as_of, promise_id, delay_days | Mô phỏng cùng ngày mốc, không ghi sổ |
+
+## Bàn giao FE05 (14/12/2026)
+
+- Build sạch: `npm ci && npm run build` chạy được, 3 trang `/`, `/dashboard`, `/login` trả 200, server không báo lỗi.
+- `npm run test:frontend`: 7/7 test đạt, gồm kịch bản demo từ dữ liệu sạch: sau QR 20 triệu số dư 50.000.000 ₫, công nợ còn 25.000.000 ₫, sự kiện trùng chỉ tính một lần, dự báo không cộng trùng.
+- Chưa kiểm tra tự động: luồng với FastAPI + PostgreSQL thật (cần Docker) và console trình duyệt. Việt (QA) chạy lại kịch bản demo ở trên trên backend thật trước khi nộp.
+- Nộp bài: Cường.
