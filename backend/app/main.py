@@ -3,7 +3,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .routers.ai01 import router, get_contacts
-from .routers import ai02, ai03, auth, ledger, payments
+from .routers import ai02, ai03, auth, ledger, payments, zalo
 
 app = FastAPI(title="CashFlow Guard AI • AI01 + AI02 + AI03")
 app.add_middleware(
@@ -18,6 +18,7 @@ app.include_router(ledger.router)
 app.include_router(ai03.router)
 app.include_router(auth.router)
 app.include_router(payments.router)
+app.include_router(zalo.router)
 
 
 def demo_contacts():

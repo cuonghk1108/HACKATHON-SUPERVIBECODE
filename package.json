@@ -20,13 +20,17 @@
     "db:migrate:sqlite": "python scripts/run_python.py scripts/migrate_sqlite_to_postgres.py",
     "test:frontend": "node --test frontend/src/mocks/db.test.ts",
     "test:backend": "python scripts/run_python.py -m pytest -q tests",
-    "test": "npm run test:frontend && npm run test:backend"
+    "test": "npm run test:frontend && npm run test:backend",
+    "predev": "node frontend/scripts/prepare-chat-ocr.mjs",
+    "prebuild": "node frontend/scripts/prepare-chat-ocr.mjs"
   },
   "dependencies": {
     "next": "16.5.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "recharts": "3.11.3"
+    "recharts": "3.11.3",
+    "@tesseract.js-data/vie": "^1.0.0",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "@types/node": "26.6.11",

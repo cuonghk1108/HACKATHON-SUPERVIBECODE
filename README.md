@@ -1,5 +1,22 @@
 # HACKATHON-SUPERVIBECODE
 
+## Nhận tin Zalo OA qua webhook
+
+1. Trong Zalo Developers, dùng ứng dụng được liên kết và cấp quyền với Official Account của cửa hàng. Đăng ký sự kiện tin văn bản khách gửi đến OA (`user_send_text`). [Đặc tả sự kiện Zalo](https://stc-developers.zdn.vn/docs/v2/official-account/webhook/tin-nhan/su-kien-nguoi-dung-gui-tin-nhan).
+2. Cấu hình ở backend: `ZALO_APP_ID`, `ZALO_OA_ID`, `ZALO_OA_SECRET` (OA secret key) và `ZALO_REVIEW_TOKEN` (khóa ngẫu nhiên riêng cho người duyệt). Không đưa các khóa này vào Git hoặc biến NEXT_PUBLIC. Khởi động lại FastAPI.
+3. Cấu hình URL công khai HTTPS cho callback `POST /api/zalo/webhook`. Chỉ công khai đường dẫn callback; đặt giao diện nhân viên và các API nội bộ sau lớp xác thực. Nếu chạy khác origin, cấu hình CORS cho đúng origin giao diện. Chữ ký được đối chiếu từ nguyên văn body. Tin trùng msg_id của cùng OA chỉ ghi một lần. Kiểm tra bằng tin mới gửi từ một tài khoản khách vào OA.
+4. Bật chế độ FastAPI trên frontend, mở **Nhận tin nhắn từ Zalo Official Account**, nhập khóa duyệt, chọn tin, chọn hóa đơn rồi bấm trích xuất. Hộp thư hiển thị tối đa 50 tin gần nhất, ngày gửi quy về giờ Việt Nam. Backend lưu văn bản đã qua bộ lọc AI01 trong PostgreSQL; bộ lọc có thể bỏ sót thông tin ngoài danh bạ. Không lưu ảnh, tên tài khoản gửi hoặc khóa duyệt vào trình duyệt.
+
+Đây là luồng nhận sự kiện mới. Việc nhập lịch sử chat cá nhân, tin thoại và tin ảnh qua webhook nằm ngoài phạm vi triển khai này. Kiểm thử tích hợp nằm tại tests/test_zalo.py.
+
+## AI05 · Đọc ảnh chụp đoạn chat
+
+Tính năng mở rộng theo yêu cầu sau AI04. Tại trang duyệt lời hẹn, mở **Đọc tin nhắn từ ảnh chat**, chọn PNG/JPEG (tối đa 5 MiB và 12 triệu điểm ảnh). Ảnh được đọc bằng Tesseract.js và bộ ngôn ngữ tiếng Việt ngay trong trình duyệt. Worker, WebAssembly và dữ liệu ngôn ngữ được phục vụ từ chính frontend. Lần cài gói npm cần truy cập kho gói; bước OCR không cần OpenAI API key.
+
+Sửa chữ OCR hoặc bôi đen riêng lời khách, nhấn **Dùng nội dung đã kiểm tra**. Với FastAPI, chọn hóa đơn, điền ngày gửi của tin gốc rồi nhấn trích xuất. Không dùng ngày chụp ảnh thay cho ngày gửi. Hãy kiểm tra số tiền và dấu phân cách trước khi duyệt. AI05 không tự nhận diện người gửi trong ảnh có nhiều người tham gia.
+
+Từ thư mục gốc chạy `npm ci`, sau đó `npm run dev` hoặc `npm run build`. Hai lệnh này tự chuẩn bị tài nguyên OCR. Chạy `node frontend/scripts/check-chat-ocr.mjs` để kiểm tra ảnh tổng hợp tại fixtures/ai05/chat-mau.png. Kiểm thử này đo một ảnh chữ rõ, chưa đánh giá độ chính xác trên ảnh Zalo thật.
+
 ## Package manifests · npm + Python
 
 Manifest JavaScript đã được chuyển về `package.json` và `package-lock.json` tại thư mục gốc; từ đây chạy `npm ci` ở root. Manifest frontend cũ trong `frontend/` đã được gỡ để tránh hai lockfile độc lập. Các thư viện Python vẫn được quản lý theo chuẩn Python trong `backend/requirements.txt` và `backend/requirements-test.txt`; bước khởi tạo tạo `.venv` và cài chúng tự động.
