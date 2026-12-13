@@ -130,7 +130,7 @@ h2 { font: 600 22px/1.2 var(--display); letter-spacing: -.02em; margin: 0 0 16px
 /* Forms */
 label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 500; color: var(--ink-2); }
 input, select, textarea { font: inherit; font-size: 16px; color: var(--ink); min-height: 44px; padding: 0 12px; border: 1px solid var(--field); border-radius: 10px; background: var(--bg); }
-textarea { width: 100%; padding: 12px; line-height: 1.5; resize: vertical; }
+textarea { width: 100%; padding: 12px; line-height: 1.5; resize: none; field-sizing: content; }
 input[type="file"] { padding: 10px; }
 input:focus, select:focus, textarea:focus { outline: 2px solid var(--ink); outline-offset: 1px; border-color: var(--ink); }
 input:disabled, select:disabled, textarea:disabled { background: var(--soft); color: var(--muted); }
