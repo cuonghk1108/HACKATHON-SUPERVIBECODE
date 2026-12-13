@@ -24,7 +24,7 @@ export default function DashboardPage() {
     refresh();
   }, [refresh]);
 
-  if (!cf) return error ? <div className="alert err" role="alert">{error}</div> : <p className="muted">Đang tải dòng tiền…</p>;
+  if (!cf) return error ? <div className="alert err" role="alert">{error}</div> : <div className="card muted">Đang tải dòng tiền…</div>;
 
   async function onReset() {
     if (!window.confirm("Đặt lại toàn bộ dữ liệu demo về trạng thái ban đầu?")) return;
@@ -46,19 +46,20 @@ export default function DashboardPage() {
 
   return (
     <>
-      <div className="row" style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-        <h1 style={{ margin: 0, color: low && low.balance_vnd < 0 ? "var(--neg)" : undefined }}>
-          {!low ? "Chưa có dự báo" : low.balance_vnd < 0 ? `Thiếu ${vnd(-low.balance_vnd)} ngày ${dmy(low.date)}` : `Đủ tiền trong ${cf.forecast.length} ngày tới`}
-        </h1>
+      <header className="page-head">
+        <div>
+          <p className="eyebrow">Tổng quan · {dmy(cf.as_of)}</p>
+          <h1>Dòng tiền và công nợ</h1>
+          <p className="muted">
+            Dự báo nếu khách trả đúng hẹn.{" "}
+            {!USE_MOCKS && `${cf.data_mode === "demo" ? "Sổ mẫu" : "Sổ hiện tại"} trên PostgreSQL. QR là thanh toán giả lập.`}
+          </p>
+        </div>
         <span className="row">
           {!USE_MOCKS && <button onClick={refresh}>Cập nhật sổ</button>}
           {(USE_MOCKS || cf.data_mode === "demo") && <button className="secondary" onClick={onReset}>Đặt lại demo</button>}
         </span>
-      </div>
-      <p className="muted" style={{ margin: "0 0 20px" }}>
-        Dự báo nếu khách trả đúng hẹn, tính từ {dmy(cf.as_of)}.{" "}
-        {!USE_MOCKS && `${cf.data_mode === "demo" ? "Sổ mẫu" : "Sổ hiện tại"} trên PostgreSQL. QR là thanh toán giả lập.`}
-      </p>
+      </header>
       {USE_MOCKS && <div className="alert warn">Đang dùng API giả lập (mock). Mọi số liệu là dữ liệu giả lập.</div>}
       {error && <div className="alert err" role="alert">{error}</div>}
       {toReview.length > 0 && (
@@ -92,9 +93,14 @@ export default function DashboardPage() {
       )}
 
       <div className="stats">
-        <div className="card"><div className="muted">Số dư thực</div><div className="stat">{vnd(cf.balance_vnd)}</div></div>
-        <div className="card"><div className="muted">Công nợ phải thu còn lại</div><div className="stat">{vnd(receivable)}</div></div>
-        <div className="card"><div className="muted">Khoản phải trả chưa trả</div><div className="stat">{vnd(payable)}</div></div>
+        <div className={`card ${low && low.balance_vnd < 0 ? "neg" : "ok"}`}>
+          <div className="muted">{low && low.balance_vnd < 0 ? `Thiếu tiền · dự báo ${cf.forecast.length} ngày` : `Dự báo ${cf.forecast.length} ngày`}</div>
+          <div className="stat">{!low ? "Chưa có" : low.balance_vnd < 0 ? vnd(-low.balance_vnd) : "Đủ tiền"}</div>
+          <div className="stat-note">{low && low.balance_vnd < 0 ? `Vào ngày ${dmy(low.date)}` : "Không có ngày âm quỹ"}</div>
+        </div>
+        <div className="card"><div className="muted">Số dư thực</div><div className="stat">{vnd(cf.balance_vnd)}</div><div className="stat-note">Tiền đã về tài khoản</div></div>
+        <div className="card wait"><div className="muted">Công nợ phải thu</div><div className="stat">{vnd(receivable)}</div><div className="stat-note">{unscheduled > 0 ? `${vnd(unscheduled)} chưa có ngày hẹn` : "Đã có lịch thu"}</div></div>
+        <div className="card"><div className="muted">Phải trả chưa trả</div><div className="stat">{vnd(payable)}</div><div className="stat-note">Nhà cung cấp, chi phí</div></div>
       </div>
 
       <ForecastChart stock={cf} forecast={cf.forecast} promises={cf.promises} />
@@ -138,9 +144,10 @@ export default function DashboardPage() {
       <div className="card">
         <h2>Khoản phải trả</h2>
         <table>
+          <thead><tr><th>Khoản</th><th>Hạn trả</th><th className="num">Số tiền</th><th>Trạng thái</th></tr></thead>
           <tbody>
             {cf.payables.map((p) => (
-              <tr key={p.payable_id}><td>{p.description}</td><td>{dmy(p.due_on)}</td><td className="num">{vnd(p.amount_vnd)}</td><td>{p.status === "open" ? "Chưa trả" : "Đã trả"}</td></tr>
+              <tr key={p.payable_id}><td>{p.description}</td><td>{dmy(p.due_on)}</td><td className="num">{vnd(p.amount_vnd)}</td><td>{p.status === "open" ? <span className="badge warn">Chưa trả</span> : <span className="badge ok">Đã trả</span>}</td></tr>
             ))}
           </tbody>
         </table>
@@ -152,6 +159,7 @@ export default function DashboardPage() {
           <p className="muted">Chưa có giao dịch.</p>
         ) : (
           <table>
+            <thead><tr><th>Ngày</th><th>Mã giao dịch</th><th>Hóa đơn</th><th className="num">Số tiền</th></tr></thead>
             <tbody>
               {cf.ledger.map((l) => (
                 <tr key={l.source_txn_id}><td>{dmy(l.recorded_on)}</td><td>{l.source_txn_id}</td><td>{l.invoice_id ?? ""}</td><td className="num">{l.direction === "in" ? "+" : "−"}{vnd(l.amount_vnd)}</td></tr>

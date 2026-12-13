@@ -63,7 +63,13 @@ export default function ReviewPage() {
 
   return (
     <>
-      <h1>Duyệt lời hẹn thanh toán</h1>
+      <header className="page-head">
+        <div>
+          <p className="eyebrow">Bước 1 · Đọc tin nhắn</p>
+          <h1>Duyệt lời hẹn thanh toán</h1>
+          <p className="muted">Dán tin nhắn của khách, AI tách số tiền và ngày hẹn. Bạn kiểm tra, sửa và xác nhận trước khi đưa vào dự báo.</p>
+        </div>
+      </header>
       {USE_AI02 && <ZaloInbox disabled={loading} onUse={m=>{
         setMessage(m.masked); setOaTimestamp(m.sent_at); setSentOn(m.sent_at.slice(0,10)); setInvoiceId("");
         setPreview(""); setResult(null); setError("");
@@ -73,8 +79,9 @@ export default function ReviewPage() {
       }} />
       {USE_MOCKS && <div className="alert warn">{USE_AI02 ? "AI02 kết nối FastAPI. Công nợ và QR dùng dữ liệu mẫu." : "Đang dùng API giả lập. Kết quả AI và số liệu là dữ liệu mẫu."}</div>}
       <div className="card">
+        <h2>Tin nhắn của khách</h2>
         <label>
-          Tin nhắn của khách
+          Nội dung
           <textarea disabled={loading} value={message} onChange={(e) => {
             setMessage(e.target.value); setPreview(""); setResult(null);
           }} maxLength={8000} />
