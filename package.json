@@ -18,14 +18,16 @@
     "db:down": "docker compose down",
     "db:setup": "python scripts/run_python.py -m backend.app.database",
     "db:migrate:sqlite": "python scripts/run_python.py scripts/migrate_sqlite_to_postgres.py",
-    "test:frontend": "node --test frontend/src/mocks/db.test.ts",
+    "test:frontend": "node --test frontend/src/mocks/db.test.ts frontend/src/lib/vietqr.test.ts",
     "test:backend": "python scripts/run_python.py -m pytest -q tests",
     "test": "npm run test:frontend && npm run test:backend",
     "predev": "node frontend/scripts/prepare-chat-ocr.mjs",
     "prebuild": "node frontend/scripts/prepare-chat-ocr.mjs"
   },
   "dependencies": {
+    "@types/qrcode": "^1.5.6",
     "next": "16.5.0",
+    "qrcode": "^1.5.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "recharts": "3.11.3",
