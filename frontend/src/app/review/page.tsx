@@ -64,10 +64,10 @@ export default function ReviewPage() {
   return (
     <>
       <h1>Duyệt lời hẹn thanh toán</h1>
-      <p className="lede">Dán tin nhắn của khách. AI tách số tiền và ngày hẹn, bạn sửa nếu cần rồi xác nhận. Khoản chưa xác nhận không vào dự báo.</p>
+      <p className="lede">Dán tin nhắn của khách để tách số tiền và ngày hẹn. Sửa nếu cần rồi xác nhận; khoản chưa xác nhận không vào dự báo.</p>
       <div className="split">
       <div>
-      {USE_MOCKS && <div className="alert warn">{USE_AI02 ? "AI02 kết nối FastAPI. Công nợ và QR dùng dữ liệu mẫu." : "Đang dùng API giả lập. Kết quả AI và số liệu là dữ liệu mẫu."}</div>}
+      {USE_MOCKS && <div className="alert warn">{USE_AI02 ? "Công nợ và QR đang dùng dữ liệu mẫu." : "Bản chạy thử: kết quả và số liệu là dữ liệu mẫu."}</div>}
       <div className="thread">
         <label>
           Khách hàng
@@ -90,7 +90,7 @@ export default function ReviewPage() {
             try { setPreview((await previewPII(message, API_BASE)).sanitized_message); }
             catch (e) { setError((e as Error).message); }
             finally { setLoading(false); }
-          }}>Soi dữ liệu gửi AI</button>
+          }}>Xem bản đã che thông tin</button>
         </div>}
         {preview && <blockquote style={{marginTop: 12}}>{preview}</blockquote>}
         <div className="row" style={{ marginTop: 8 }}>
@@ -116,7 +116,7 @@ export default function ReviewPage() {
           <div className="card">
             <h2>Tin nhắn gốc</h2>
             <blockquote>{sent}</blockquote>
-            <div className="muted">Bản đã che thông tin cá nhân · {result.ai_mode === "local" ? "Xử lý cục bộ" : result.ai_mode === "manual" ? "Cần nhập tay" : "Trích xuất AI"}</div>
+            <div className="muted">Bản đã che thông tin cá nhân</div>
             <p style={{ margin: "4px 0" }}>{result.sanitized_message}</p>
             {result.pii_redacted.length > 0 && (
               <div className="row">
@@ -129,7 +129,7 @@ export default function ReviewPage() {
 
           {result.ai_mode === "manual" && (
             <div className="alert err" role="alert">
-              AI không khả dụng ({result.error?.code}): {result.error?.message}{" "}
+              Chưa tự đọc được tin nhắn này: {result.error?.message} Bạn có thể nhập tay.{" "}
               <button className="secondary" onClick={addManual}>Thêm khoản thủ công</button>
             </div>
           )}
@@ -155,7 +155,7 @@ export default function ReviewPage() {
         <div className="empty">
           <strong>Kết quả trích xuất hiện ở đây</strong>
           Mỗi lời hẹn kèm câu gốc trong tin nhắn để bạn đối chiếu.
-          <ul><li>Số tiền</li><li>Ngày hẹn</li><li>Hóa đơn liên kết</li><li>Độ tin cậy</li></ul>
+          <ul><li>Số tiền</li><li>Ngày hẹn</li><li>Hóa đơn liên kết</li><li>Độ chắc chắn</li></ul>
         </div>
       )}
       </div>

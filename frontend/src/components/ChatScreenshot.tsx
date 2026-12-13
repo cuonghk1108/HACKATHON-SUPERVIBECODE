@@ -17,7 +17,7 @@ export function ChatScreenshot({ disabled, onUse }: { disabled: boolean; onUse: 
     let bitmap: ImageBitmap | undefined;
     try {
       if (!["image/jpeg", "image/png"].includes(file.type) || file.size > 5 * 1024 * 1024)
-        throw new Error("Chọn ảnh PNG hoặc JPEG tối đa 5 MiB.");
+        throw new Error("Chọn ảnh PNG hoặc JPEG tối đa 5 MB.");
       bitmap = await createImageBitmap(file);
       if (bitmap.width * bitmap.height > 12_000_000)
         throw new Error("Hãy cắt ảnh còn tối đa 12 triệu điểm ảnh.");

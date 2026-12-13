@@ -2,8 +2,8 @@ import Link from "next/link";
 
 // Landing page. Every figure here is the simulated demo scenario from the API contract, labelled as such.
 const STEPS = [
-  { t: "Đọc tin nhắn", d: "Dán tin Zalo, ảnh chụp đoạn chat hoặc tin từ Official Account. Số điện thoại và tên được che trước khi gửi AI." },
-  { t: "Duyệt lời hẹn", d: "AI tách số tiền, ngày hẹn và hóa đơn, kèm câu gốc làm căn cứ. Khoản mơ hồ chờ bạn sửa và xác nhận." },
+  { t: "Đọc tin nhắn", d: "Dán tin Zalo hoặc ảnh chụp đoạn chat. Tên và số điện thoại của khách được che trước khi xử lý." },
+  { t: "Duyệt lời hẹn", d: "Số tiền, ngày hẹn và hóa đơn được tách ra, kèm câu gốc làm căn cứ. Khoản chưa rõ chờ bạn sửa và xác nhận." },
   { t: "Dự báo dòng tiền", d: "Số dư 7 đến 30 ngày tới theo lời hẹn đã duyệt, cùng kịch bản khách trả chậm." },
   { t: "Thu tiền qua QR", d: "Tạo mã VietQR cho từng khoản. Tiền về là số dư, công nợ và dự báo cập nhật ngay." },
 ];
@@ -11,7 +11,7 @@ const STEPS = [
 const FEATURES = [
   { t: "Câu gốc bên cạnh con số", d: "Mỗi khoản trích xuất hiện cùng đoạn tin nhắn sinh ra nó, để bạn đối chiếu trong một cái nhìn." },
   { t: "Không đoán thay bạn", d: "“Tuần sau”, “trả một phần” được giữ ở trạng thái chờ xác nhận, không lặng lẽ đưa vào dự báo." },
-  { t: "What-if trả chậm", d: "Chọn một lời hẹn, đẩy lùi vài ngày, xem ngay ngày nào quỹ âm và âm bao nhiêu." },
+  { t: "Nếu khách trả chậm", d: "Chọn một lời hẹn, đẩy lùi vài ngày, xem ngay ngày nào quỹ âm và âm bao nhiêu." },
   { t: "Không cộng trùng", d: "Tiền đã về được trừ khỏi lời hẹn tương ứng. Sự kiện thanh toán lặp chỉ được tính một lần." },
   { t: "Đối soát rõ ràng", d: "Sai mã thanh toán bị từ chối, sai số tiền vào hàng chờ đối soát. Không có lỗi im lặng." },
   { t: "Che dữ liệu cá nhân", d: "Tên và số điện thoại được thay bằng mã trước khi tin nhắn rời máy, và bạn xem được bản đã che." },

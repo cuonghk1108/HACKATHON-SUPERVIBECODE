@@ -34,7 +34,7 @@ export function InboundDraft() {
         onFile={f => void extract(f)} />
       {error && <p role="alert" className="alert err">{error}</p>}
       {result && <div key={result.doc_id}>
-        <p className="muted">{result.extract_mode === "pdf_text_fastpath" ? "PDF có lớp chữ" : "Ảnh / PDF scan"} · {result.latency_ms} ms · Bản nháp chưa ghi sổ</p>
+        <p className="muted">Bản nháp, chưa ghi sổ. Kiểm tra lại trước khi dùng.</p>
         {result.error && <p className="alert warn">{result.error.message}</p>}
         {result.warnings.map((warning, i) => <p className="alert warn" key={i}>{warning}</p>)}
         <div className="row">

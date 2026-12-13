@@ -57,7 +57,7 @@ export function ForecastChart({forecast, promises, stock}: {forecast:ForecastPoi
       <h2>Dự báo số dư 7 ngày</h2>
       <div className="row" style={{ marginBottom: 12 }}>
         <label>
-          What-if: khách trả chậm
+          Nếu khách trả chậm
           <select value={selected} onChange={(e) => setPromiseId(e.target.value)} disabled={!approved.length}>
             <option value="">{approved.length ? "Không áp dụng" : "Chưa có lời hẹn đã duyệt"}</option>
             {approved.map((p) => (

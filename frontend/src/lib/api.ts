@@ -108,7 +108,7 @@ async function call<T>(method: "GET" | "POST" | "PATCH", path: string, body?: un
       cache: "no-store",
     });
   } catch {
-    throw new ApiError("Không kết nối được máy chủ. Kiểm tra backend rồi thử lại.");
+    throw new ApiError("Không kết nối được máy chủ. Vui lòng thử lại sau ít phút.");
   }
   if (!res.ok) {
     if (res.status === 401) localStorage.removeItem(TOKEN_KEY);

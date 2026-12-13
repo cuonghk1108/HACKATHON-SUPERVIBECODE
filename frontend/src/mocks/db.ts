@@ -67,7 +67,7 @@ export function extract(message: string): Promise<ExtractResponse> {
       sanitized_message: message,
       pii_redacted: [],
       promises: [],
-      error: { code: "AI_UNAVAILABLE", message: "AI chưa trích được tin này (bản mock chỉ hỗ trợ tin mẫu M05, M09). Vui lòng nhập các đợt thanh toán để duyệt." },
+      error: { code: "AI_UNAVAILABLE", message: "Bản chạy thử chỉ đọc được tin mẫu." },
     },
   );
 }

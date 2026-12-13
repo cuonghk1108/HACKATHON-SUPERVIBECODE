@@ -51,7 +51,7 @@ export default function DashboardPage() {
           <div className="band-top">
             <span>
               Dự báo {cf.forecast.length} ngày nếu khách trả đúng hẹn, từ {dmy(cf.as_of)}.{" "}
-              {!USE_MOCKS && `${cf.data_mode === "demo" ? "Sổ mẫu" : "Sổ hiện tại"} trên PostgreSQL.`}
+              {cf.data_mode === "demo" && "Sổ mẫu."}
             </span>
             <span className="row">
               {!USE_MOCKS && <button onClick={refresh}>Cập nhật sổ</button>}
@@ -68,7 +68,7 @@ export default function DashboardPage() {
           </div>
         </div>
       </section>
-      {USE_MOCKS && <div className="alert warn">Đang dùng API giả lập (mock). Mọi số liệu là dữ liệu giả lập.</div>}
+      {USE_MOCKS && <div className="alert warn">Bản chạy thử: mọi số liệu là dữ liệu mẫu.</div>}
       {error && <div className="alert err" role="alert">{error}</div>}
       {toReview.length > 0 && (
         <div className="alert err" role="alert">

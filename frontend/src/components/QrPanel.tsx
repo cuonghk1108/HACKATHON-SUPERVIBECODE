@@ -16,7 +16,7 @@ function VietQr({ pr }: { pr: PaymentRequest }) {
 
 const OUTCOME: Record<WebhookResult["result"], [string, "ok" | "warn" | "err"]> = {
   recorded: ["Đã ghi nhận thanh toán. Số dư, công nợ và dự báo đã cập nhật.", "ok"],
-  duplicate: ["Sự kiện lặp: giao dịch này đã được ghi trước đó nên không cộng lại.", "warn"],
+  duplicate: ["Giao dịch này đã được ghi trước đó nên không cộng lại.", "warn"],
   unknown_reference: ["Sai mã thanh toán: không có yêu cầu QR nào khớp mã. Không ghi nhận tiền.", "err"],
   amount_mismatch: ["Số tiền không khớp yêu cầu QR. Giao dịch đã chuyển vào hàng chờ đối soát.", "err"],
   request_closed: ["Yêu cầu QR này đã đóng. Giao dịch mới cần kiểm tra thủ công.", "warn"],
@@ -76,7 +76,7 @@ export function QrPanel({ cf, onChange }: { cf: Cashflow; onChange: () => Promis
 
   return (
     <div className="card">
-      <h2>Thu tiền qua QR (mô phỏng)</h2>
+      <h2>Thu tiền qua QR</h2>
       {open.length === 0 ? (
         <p className="muted">Không còn hóa đơn cần thu.</p>
       ) : (
@@ -97,7 +97,7 @@ export function QrPanel({ cf, onChange }: { cf: Cashflow; onChange: () => Promis
       {msg && <div className={`alert ${msg[1]}`} role={msg[1] === "err" ? "alert" : "status"}>{msg[0]}</div>}
       {cf.payment_requests.length > 0 && (
         <table>
-          <thead><tr><th>Mã QR</th><th>Hóa đơn</th><th className="num">Số tiền</th><th>Trạng thái</th><th>Mô phỏng ngân hàng gửi sự kiện</th></tr></thead>
+          <thead><tr><th>Mã QR</th><th>Hóa đơn</th><th className="num">Số tiền</th><th>Trạng thái</th><th>Thử thanh toán</th></tr></thead>
           <tbody>
             {cf.payment_requests.map((pr) => (
               <tr key={pr.request_id}>
@@ -111,7 +111,7 @@ export function QrPanel({ cf, onChange }: { cf: Cashflow; onChange: () => Promis
                 <td>
                   <div className="row">
                     <button onClick={() => simulate(pr, "pay")} disabled={!!busy}>Khách thanh toán</button>
-                    <button className="secondary" onClick={() => simulate(pr, "resend")} disabled={!!busy}>Gửi lại sự kiện</button>
+                    <button className="secondary" onClick={() => simulate(pr, "resend")} disabled={!!busy}>Gửi lại thông báo</button>
                     <button className="secondary" onClick={() => simulate(pr, "badref")} disabled={!!busy}>Sai mã</button>
                     <button className="secondary" onClick={() => simulate(pr, "badamount")} disabled={!!busy}>Sai số tiền</button>
                   </div>
@@ -121,7 +121,7 @@ export function QrPanel({ cf, onChange }: { cf: Cashflow; onChange: () => Promis
           </tbody>
         </table>
       )}
-      <p className="muted">Mã VietQR chuẩn NAPAS, quét được bằng app ngân hàng (tài khoản nhận là tài khoản demo). Sự kiện thanh toán là mô phỏng, không chuyển tiền thật. Ngày ghi nhận: {dmy(cf.as_of)}.</p>
+      <p className="muted">Ngày ghi nhận: {dmy(cf.as_of)}.</p>
     </div>
   );
 }

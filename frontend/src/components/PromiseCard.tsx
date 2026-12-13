@@ -39,7 +39,7 @@ export function PromiseCard({ promise, invoices, onConfirmed, local }: { promise
         ) : (
           <span className="badge">Bản nháp chờ duyệt</span>
         )}
-        <span className="muted">{manual ? "Nhập thủ công" : local ? "Quy tắc cục bộ" : `Độ tin cậy AI: ${Math.round(promise.confidence * 100)}%`}</span>
+        <span className="muted">{manual ? "Nhập thủ công" : `Độ chắc chắn ${Math.round(promise.confidence * 100)}%`}</span>
       </div>
       <div className="muted">Đoạn tin làm căn cứ</div>
       <blockquote>“{promise.evidence}”</blockquote>

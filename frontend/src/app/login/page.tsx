@@ -37,7 +37,7 @@ export default function LoginPage() {
     return (
       <div className="auth">
         <Side />
-        <div className="auth-main"><h1>Tài khoản</h1><div className="alert warn">Đang dùng API giả lập (mock): không cần đăng nhập.</div></div>
+        <div className="auth-main"><h1>Tài khoản</h1><div className="alert warn">Bản chạy thử không cần đăng nhập.</div></div>
       </div>
     );
 

@@ -5,7 +5,7 @@ import { Nav } from "@/components/Nav";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import type { ReactNode } from "react";
 
-export const metadata = { title: "CashFlow Guard AI" };
+export const metadata = { title: "CashFlow Guard" };
 
 const sans = Inter({ subsets: ["latin", "vietnamese"], variable: "--font-sans" });
 const display = Space_Grotesk({ subsets: ["latin", "vietnamese"], weight: ["500", "600"], variable: "--font-display" });
@@ -32,7 +32,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             <strong>Lưu ý</strong>
             <p>
               Đây chỉ là sản phẩm minh hoạ làm cho vòng Internal Hackathon của GDG-HUST. Hiện tại toàn bộ khách hàng, hóa đơn,
-              số dư và giao dịch đều là dữ liệu giả lập; thanh toán QR chỉ mô phỏng và không chuyển tiền thật. Kết quả AI trích xuất
+              số dư và giao dịch đều là dữ liệu giả lập; thanh toán QR chỉ mô phỏng và không chuyển tiền thật. Số tiền và ngày hẹn đọc từ tin nhắn
               có thể sai, luôn kiểm tra lại trước khi xác nhận. Sản phẩm chưa sẵn sàng cho mục đích tài chính thực tế và vẫn đang
               được tiếp tục hoàn thiện.
             </p>
