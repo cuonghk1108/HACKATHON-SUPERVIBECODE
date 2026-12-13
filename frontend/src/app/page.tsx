@@ -35,13 +35,13 @@ function Mock() {
           <svg viewBox="0 0 320 90" preserveAspectRatio="none" aria-hidden>
             <defs>
               <linearGradient id="mk" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stopColor="#00a862" stopOpacity=".25" /><stop offset=".62" stopColor="#00a862" stopOpacity=".04" />
-                <stop offset=".62" stopColor="#d11a2a" stopOpacity=".06" /><stop offset="1" stopColor="#d11a2a" stopOpacity=".25" />
+                <stop offset="0" stopColor="var(--go)" stopOpacity=".25" /><stop offset=".62" stopColor="var(--go)" stopOpacity=".04" />
+                <stop offset=".62" stopColor="var(--neg)" stopOpacity=".06" /><stop offset="1" stopColor="var(--neg)" stopOpacity=".25" />
               </linearGradient>
             </defs>
             <path d="M0 22 L53 22 L106 8 L160 70 L213 70 L266 70 L320 70 L320 90 L0 90Z" fill="url(#mk)" />
-            <line x1="0" x2="320" y1="56" y2="56" stroke="#0b0b10" strokeWidth="1" strokeDasharray="3 3" />
-            <path d="M0 22 L53 22 L106 8 L160 70 L213 70 L266 70 L320 70" fill="none" stroke="#0b0b10" strokeWidth="2" />
+            <line x1="0" x2="320" y1="56" y2="56" stroke="var(--ink)" strokeWidth="1" strokeDasharray="3 3" />
+            <path d="M0 22 L53 22 L106 8 L160 70 L213 70 L266 70 L320 70" fill="none" stroke="var(--ink)" strokeWidth="2" />
           </svg>
         </div>
       </div>

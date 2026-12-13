@@ -78,19 +78,19 @@ export function ForecastChart({forecast, promises, stock}: {forecast:ForecastPoi
           <ComposedChart data={data} margin={{ left: 0, right: 8, top: 12 }}>
             <defs>
               <linearGradient id="fc-fill" x1="0" y1="0" x2="0" y2="1">
-                <stop offset={0} stopColor="#00a862" stopOpacity={0.28} />
-                <stop offset={zero} stopColor="#00a862" stopOpacity={0.06} />
-                <stop offset={zero} stopColor="#d11a2a" stopOpacity={0.08} />
-                <stop offset={1} stopColor="#d11a2a" stopOpacity={0.3} />
+                <stop offset={0} stopColor="var(--go)" stopOpacity={0.28} />
+                <stop offset={zero} stopColor="var(--go)" stopOpacity={0.06} />
+                <stop offset={zero} stopColor="var(--neg)" stopOpacity={0.08} />
+                <stop offset={1} stopColor="var(--neg)" stopOpacity={0.3} />
               </linearGradient>
             </defs>
-            <CartesianGrid stroke="#e4e4e8" vertical={false} />
-            <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{ fill: "#6c6c78", fontSize: 13 }} />
-            <YAxis axisLine={false} tickLine={false} width={56} tick={{ fill: "#6c6c78", fontSize: 13 }} tickFormatter={(v: number) => `${v / 1_000_000} tr`} />
-            <Tooltip formatter={(v) => vnd(Number(v))} />
-            <ReferenceLine y={0} stroke="#0b0b10" />
-            <Area name="Đúng hẹn" dataKey="baseline" type="linear" stroke="#0b0b10" strokeWidth={2.5} fill="url(#fc-fill)" isAnimationActive={false} />
-            {late && <Line name={`Trả chậm ${delay} ngày`} dataKey="late" stroke="#d11a2a" strokeWidth={2.5} strokeDasharray="7 4" dot={false} isAnimationActive={false} />}
+            <CartesianGrid stroke="var(--rule)" vertical={false} />
+            <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{ fill: "var(--muted)", fontSize: 13 }} />
+            <YAxis axisLine={false} tickLine={false} width={56} tick={{ fill: "var(--muted)", fontSize: 13 }} tickFormatter={(v: number) => `${v / 1_000_000} tr`} />
+            <Tooltip formatter={(v) => vnd(Number(v))} contentStyle={{ background: "var(--surface)", border: "1px solid var(--rule)", borderRadius: 10, color: "var(--ink)" }} />
+            <ReferenceLine y={0} stroke="var(--ink)" />
+            <Area name="Đúng hẹn" dataKey="baseline" type="linear" stroke="var(--ink)" strokeWidth={2.5} fill="url(#fc-fill)" isAnimationActive={false} />
+            {late && <Line name={`Trả chậm ${delay} ngày`} dataKey="late" stroke="var(--neg)" strokeWidth={2.5} strokeDasharray="7 4" dot={false} isAnimationActive={false} />}
           </ComposedChart>
         </ResponsiveContainer>
       </div>
