@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { ForecastChart } from "@/components/ForecastChart";
 import { QrPanel } from "@/components/QrPanel";
+import { Collection, DayByDay, Upcoming } from "@/components/CashDetail";
 import { reviewDue, getCashflow, remaining, resetDemo, USE_MOCKS, type Cashflow } from "@/lib/api";
 import { dmy, vnd } from "@/lib/format";
 
@@ -100,10 +101,15 @@ export default function DashboardPage() {
         </div>
       )}
 
-      <ForecastChart stock={cf} forecast={cf.forecast} promises={cf.promises} />
+      <div className="dash-top">
+        <ForecastChart stock={cf} forecast={cf.forecast} promises={cf.promises} />
+        <Upcoming cf={cf} />
+      </div>
+      <DayByDay cf={cf} />
 
       <div className="card">
         <h2>Công nợ phải thu</h2>
+        <Collection cf={cf} />
         <table>
           <thead><tr><th>Hóa đơn</th><th>Khách</th><th className="num">Tổng</th><th className="num">Đã nhận</th><th className="num">Còn lại</th><th className="num">Đã hẹn</th><th className="num">Cần làm rõ</th><th>Hạn</th></tr></thead>
           <tbody>
