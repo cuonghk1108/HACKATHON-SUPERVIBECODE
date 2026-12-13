@@ -77,7 +77,7 @@ export default function DashboardPage() {
       )}
       {unscheduled > 0 && (
         <div className="alert warn">
-          {vnd(unscheduled)} công nợ chưa có ngày hẹn đã duyệt nên chưa đưa vào dự báo. {pending.length ? <a href="#pending">Nhập ngày thu</a> : <Link href="/">Duyệt lời hẹn</Link>} để làm rõ.
+          {vnd(unscheduled)} công nợ chưa có ngày hẹn đã duyệt nên chưa đưa vào dự báo. {pending.length ? <a href="#pending">Nhập ngày thu</a> : <Link href="/review">Duyệt lời hẹn</Link>} để làm rõ.
         </div>
       )}
 

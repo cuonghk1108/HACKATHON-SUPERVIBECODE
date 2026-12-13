@@ -3,8 +3,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const LINKS = [
-  { href: "/", label: "Duyệt lời hẹn" },
-  { href: "/dashboard", label: "Dòng tiền và công nợ" },
+  { href: "/review", label: "Duyệt lời hẹn" },
+  { href: "/dashboard", label: "Dòng tiền" },
   { href: "/login", label: "Tài khoản" },
 ];
 
