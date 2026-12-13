@@ -259,6 +259,26 @@ details.card label { margin-bottom: 12px; }
 .qr-img { /* stays white in dark mode: scanners need dark on light */ display: block; padding: 8px; border-radius: 14px; background: #fff; box-shadow: 0 0 0 1px var(--rule); }
 .qr { width: 108px; height: 108px; border-radius: 14px; display: grid; place-items: center; font-size: 12px; color: var(--muted); background: var(--soft); }
 
-/* Login */
-.auth { max-width: 440px; margin: 24px auto 0; }
-.auth .row { flex-direction: column; align-items: stretch; }
+/* Login: brand panel beside the form, one card. */
+.auth { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); max-width: 940px; margin: 24px auto 0; border-radius: 24px; overflow: hidden; background: var(--surface); box-shadow: 0 0 0 1px var(--rule), 0 24px 48px -28px var(--lift); }
+@media (max-width: 760px) { .auth { grid-template-columns: minmax(0, 1fr); } }
+.auth-side { display: flex; flex-direction: column; gap: 16px; padding: clamp(24px, 4vw, 40px); background: var(--mist); }
+.auth-side .brand { padding: 0; }
+.auth-pitch { margin: 8px 0 0; font: 600 clamp(22px, 2.4vw, 28px)/1.2 var(--display); letter-spacing: -.02em; }
+.auth-side ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; flex: 1; }
+.auth-side li { display: flex; gap: 10px; align-items: baseline; color: var(--ink-2); font-size: 15px; }
+.auth-side li::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--go); transform: translateY(-1px); }
+.auth-side .muted { margin: 0; }
+.auth-main { display: flex; flex-direction: column; gap: 16px; padding: clamp(24px, 4vw, 40px); }
+.auth-main h1 { font-size: clamp(26px, 3vw, 32px); margin: 4px 0 0; }
+.auth-main .alert { margin: 0; }
+.auth-main > button[type="submit"] { margin-top: 4px; }
+.seg { display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: 999px; background: var(--soft); }
+.seg button { min-height: 38px; border: 0; background: transparent; color: var(--muted); box-shadow: none; }
+.seg button:hover { background: transparent; color: var(--ink); }
+.seg button.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px var(--lift); }
+.pw { position: relative; display: block; }
+.pw input { width: 100%; padding-right: 64px; }
+.pw-toggle { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); min-height: 32px; padding: 0 12px; font-size: 13px; background: transparent; color: var(--ink-2); border: 0; box-shadow: none; }
+.pw-toggle:hover { background: var(--soft); }
+.avatar { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: var(--go); color: #fff; font: 600 22px/1 var(--display); }
