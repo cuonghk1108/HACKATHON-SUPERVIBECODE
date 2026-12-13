@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Area, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { runScenario, type ForecastPoint, type StockView, type PaymentPromise } from "@/lib/api";
 import { dmy, vnd } from "@/lib/format";
 
@@ -47,6 +47,10 @@ export function ForecastChart({forecast, promises, stock}: {forecast:ForecastPoi
   const view = scenario ?? stock;
   const advice = view.decision_advisory;
   const data = forecast.map((p, i) => ({ date: dmy(p.date).slice(0, 5), baseline: p.balance_vnd, late: late?.[i]?.balance_vnd }));
+  // Where zero sits in the baseline's range, so the fill turns red below it.
+  const vals = forecast.map((p) => p.balance_vnd);
+  const hi = Math.max(0, ...vals), lo = Math.min(0, ...vals);
+  const zero = hi === lo ? 1 : hi / (hi - lo);
 
   return (
     <div className="card">
@@ -68,18 +72,26 @@ export function ForecastChart({forecast, promises, stock}: {forecast:ForecastPoi
         {loading && <span className="muted">Đang tính kịch bản…</span>}
       </div>
       {error && <div className="alert err" role="alert">{error}</div>}
-      <div style={{ width: "100%", height: 280 }}>
+      <div className="chart-key"><span><i />Đúng hẹn</span>{late && <span><i className="late" />Trả chậm {delay} ngày</span>}</div>
+      <div className="chart" style={{ width: "100%", height: 340 }}>
         <ResponsiveContainer>
-          <LineChart data={data} margin={{ left: 0, right: 16, top: 8 }}>
-            <CartesianGrid stroke="#eef0f3" vertical={false} />
-            <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{ fill: "#6b7280", fontSize: 12 }} />
-            <YAxis axisLine={false} tickLine={false} tick={{ fill: "#6b7280", fontSize: 12 }} tickFormatter={(v: number) => `${v / 1_000_000} tr`} />
+          <ComposedChart data={data} margin={{ left: 0, right: 8, top: 12 }}>
+            <defs>
+              <linearGradient id="fc-fill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset={0} stopColor="#00a862" stopOpacity={0.28} />
+                <stop offset={zero} stopColor="#00a862" stopOpacity={0.06} />
+                <stop offset={zero} stopColor="#d11a2a" stopOpacity={0.08} />
+                <stop offset={1} stopColor="#d11a2a" stopOpacity={0.3} />
+              </linearGradient>
+            </defs>
+            <CartesianGrid stroke="#e4e4e8" vertical={false} />
+            <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{ fill: "#6c6c78", fontSize: 13 }} />
+            <YAxis axisLine={false} tickLine={false} width={56} tick={{ fill: "#6c6c78", fontSize: 13 }} tickFormatter={(v: number) => `${v / 1_000_000} tr`} />
             <Tooltip formatter={(v) => vnd(Number(v))} />
-            <Legend verticalAlign="top" align="left" iconType="plainline" wrapperStyle={{ fontSize: 13, paddingBottom: 8 }} />
-            <ReferenceLine y={0} stroke="#9ca3af" strokeDasharray="3 3" />
-            <Line name="Đúng hẹn" dataKey="baseline" stroke="#0e7c86" strokeWidth={2.5} dot={false} isAnimationActive={false} />
-            {late && <Line name={`Trả chậm ${delay} ngày`} dataKey="late" stroke="#b4234a" strokeWidth={2} strokeDasharray="6 3" dot={false} isAnimationActive={false} />}
-          </LineChart>
+            <ReferenceLine y={0} stroke="#0b0b10" />
+            <Area name="Đúng hẹn" dataKey="baseline" type="linear" stroke="#0b0b10" strokeWidth={2.5} fill="url(#fc-fill)" isAnimationActive={false} />
+            {late && <Line name={`Trả chậm ${delay} ngày`} dataKey="late" stroke="#d11a2a" strokeWidth={2.5} strokeDasharray="7 4" dot={false} isAnimationActive={false} />}
+          </ComposedChart>
         </ResponsiveContainer>
       </div>
       <div className="row">
