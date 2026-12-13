@@ -3,7 +3,8 @@ import type { PIIPreview } from "./ai01";
 import * as mock from "../mocks/db.ts";
 
 /** AI02 can run independently while the ledger is still simulated. */
-export const USE_MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS !== "false";
+// Real FastAPI by default; the in-browser mock only when explicitly asked for.
+export const USE_MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS === "true";
 export const USE_AI02 = !USE_MOCKS || process.env.NEXT_PUBLIC_USE_AI02 === "true";
 export const API_BASE = (process.env.NEXT_PUBLIC_API_BASE ?? "").replace(/\/$/, "");
 
@@ -107,7 +108,7 @@ async function call<T>(method: "GET" | "POST" | "PATCH", path: string, body?: un
       cache: "no-store",
     });
   } catch {
-    throw new ApiError("Không kết nối được máy chủ. Kiểm tra backend rồi thử lại.");
+    throw new ApiError("Không kết nối được máy chủ. Vui lòng thử lại sau ít phút.");
   }
   if (!res.ok) {
     if (res.status === 401) localStorage.removeItem(TOKEN_KEY);

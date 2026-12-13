@@ -30,8 +30,8 @@ export function PromiseCard({ promise, invoices, onConfirmed, local }: { promise
   }
 
   return (
-    <div className="card">
-      <div className="row" style={{ justifyContent: "space-between", marginBottom: 8 }}>
+    <div className="promise">
+      <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
         {done ? (
           <span className="badge ok">Đã duyệt</span>
         ) : promise.needs_review ? (
@@ -39,7 +39,7 @@ export function PromiseCard({ promise, invoices, onConfirmed, local }: { promise
         ) : (
           <span className="badge">Bản nháp chờ duyệt</span>
         )}
-        <span className="muted">{manual ? "Nhập thủ công" : local ? "Quy tắc cục bộ" : `Độ tin cậy AI: ${Math.round(promise.confidence * 100)}%`}</span>
+        <span className="muted">{manual ? "Nhập thủ công" : `Độ chắc chắn ${Math.round(promise.confidence * 100)}%`}</span>
       </div>
       <div className="muted">Đoạn tin làm căn cứ</div>
       <blockquote>“{promise.evidence}”</blockquote>

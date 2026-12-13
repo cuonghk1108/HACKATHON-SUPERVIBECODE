@@ -1,6 +1,7 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Worker } from "tesseract.js";
+import { DropZone } from "@/components/DropZone";
 
 export function ChatScreenshot({ disabled, onUse }: { disabled: boolean; onUse: (message: string) => void }) {
   const [busy, setBusy] = useState(false);
@@ -16,7 +17,7 @@ export function ChatScreenshot({ disabled, onUse }: { disabled: boolean; onUse: 
     let bitmap: ImageBitmap | undefined;
     try {
       if (!["image/jpeg", "image/png"].includes(file.type) || file.size > 5 * 1024 * 1024)
-        throw new Error("Chọn ảnh PNG hoặc JPEG tối đa 5 MiB.");
+        throw new Error("Chọn ảnh PNG hoặc JPEG tối đa 5 MB.");
       bitmap = await createImageBitmap(file);
       if (bitmap.width * bitmap.height > 12_000_000)
         throw new Error("Hãy cắt ảnh còn tối đa 12 triệu điểm ảnh.");
@@ -36,14 +37,22 @@ export function ChatScreenshot({ disabled, onUse }: { disabled: boolean; onUse: 
       try { await worker?.terminate(); } finally { setBusy(false); }
     }
   }
-  return <details className="card">
-    <summary>Đọc tin nhắn từ ảnh chat (AI05)</summary>
-    <label>Chọn ảnh để đọc ngay trong trình duyệt
-      <input type="file" accept="image/png,image/jpeg" disabled={disabled || busy} onChange={e => {
-        const file = e.target.files?.[0]; e.target.value = ""; if (file) void read(file);
-      }} />
-    </label>
-    <p role="status">{busy ? "Đang đọc chữ tiếng Việt…" : notice}</p>
+  // Paste a screenshot from the clipboard anywhere on the page; plain text pastes are left alone.
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const file = [...(e.clipboardData?.files ?? [])].find(f => f.type.startsWith("image/"));
+      if (file && !disabled && !busy) { e.preventDefault(); void read(file); }
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  });
+
+  return <details className="card" open>
+    <summary>Đọc tin nhắn từ ảnh chụp đoạn chat</summary>
+    <DropZone accept="image/png,image/jpeg" art="chat" busy={busy} disabled={disabled} busyText="Đang đọc ảnh…"
+      title="Kéo ảnh chụp đoạn chat vào đây" hint="hoặc bấm để chọn ảnh, hay dán bằng ⌘V / Ctrl+V · PNG, JPG tối đa 5 MB"
+      onFile={file => void read(file)} />
+    <p role="status" className="muted">{busy ? "Ảnh được đọc ngay trên máy bạn, không gửi đi đâu." : notice}</p>
     {draft && <><label>Sửa nội dung hoặc bôi đen lời của khách
       <textarea ref={field} value={draft} onChange={e => setDraft(e.target.value)} />
     </label><button disabled={disabled || busy} onClick={() => {

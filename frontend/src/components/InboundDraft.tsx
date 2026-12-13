@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { extractInvoice, type InvoiceDraft } from "@/lib/api";
 import { vnd } from "@/lib/format";
+import { DropZone } from "@/components/DropZone";
 
 export function InboundDraft() {
   const [file, setFile] = useState<File | null>(null);
@@ -10,8 +11,8 @@ export function InboundDraft() {
   const [busy, setBusy] = useState(false);
   const invoice = result?.extracted;
 
-  async function extract() {
-    if (!file) return;
+  async function extract(file: File) {
+    setFile(file);
     setBusy(true);
     setResult(null);
     setError("");
@@ -27,19 +28,13 @@ export function InboundDraft() {
   return (
     <section className="card">
       <h2>Đọc hóa đơn mua hàng</h2>
-      <div className="row">
-        <label>PDF, JPG hoặc PNG · tối đa 5 MiB
-          <input type="file" accept=".pdf,.jpg,.jpeg,.png" disabled={busy} onChange={e => {
-            setFile(e.target.files?.[0] ?? null);
-            setError("");
-            setResult(null);
-          }} />
-        </label>
-        <button onClick={extract} disabled={busy || !file}>{busy ? "Đang đọc…" : "Đọc hóa đơn"}</button>
-      </div>
+      <DropZone accept=".pdf,.jpg,.jpeg,.png" art="doc" busy={busy} busyText={`Đang đọc ${file?.name ?? "hóa đơn"}…`}
+        title={file && !busy ? `Đã đọc ${file.name} · thả tệp khác để đọc lại` : "Kéo hóa đơn nhà cung cấp vào đây"}
+        hint="hoặc bấm để chọn tệp · PDF, JPG, PNG tối đa 5 MB"
+        onFile={f => void extract(f)} />
       {error && <p role="alert" className="alert err">{error}</p>}
       {result && <div key={result.doc_id}>
-        <p className="muted">{result.extract_mode === "pdf_text_fastpath" ? "PDF có lớp chữ" : "Ảnh / PDF scan"} · {result.latency_ms} ms · Bản nháp chưa ghi sổ</p>
+        <p className="muted">Bản nháp, chưa ghi sổ. Kiểm tra lại trước khi dùng.</p>
         {result.error && <p className="alert warn">{result.error.message}</p>}
         {result.warnings.map((warning, i) => <p className="alert warn" key={i}>{warning}</p>)}
         <div className="row">

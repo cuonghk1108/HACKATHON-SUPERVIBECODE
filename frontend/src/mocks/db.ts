@@ -1,6 +1,6 @@
 /**
  * MOCK backend, frontend only. Stands in for BE02/BE03/AI02/AI03 until they exist.
- * Switched off with NEXT_PUBLIC_USE_MOCKS=false (see src/lib/api.ts).
+ * Switched on with NEXT_PUBLIC_USE_MOCKS=true (see src/lib/api.ts).
  * State lives in localStorage so the demo survives a page reload.
  */
 import type { Cashflow, ConfirmRequest, ExtractResponse, ForecastPoint, PaymentPromise, PaymentRequest, PaymentRequestCreate, ScenarioRequest, WebhookEvent, WebhookResult } from "../lib/api.ts";
@@ -67,7 +67,7 @@ export function extract(message: string): Promise<ExtractResponse> {
       sanitized_message: message,
       pii_redacted: [],
       promises: [],
-      error: { code: "AI_UNAVAILABLE", message: "AI chưa trích được tin này (bản mock chỉ hỗ trợ tin mẫu M05, M09). Vui lòng nhập các đợt thanh toán để duyệt." },
+      error: { code: "AI_UNAVAILABLE", message: "Bản chạy thử chỉ đọc được tin mẫu." },
     },
   );
 }
