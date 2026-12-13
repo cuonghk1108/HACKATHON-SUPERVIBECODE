@@ -13,11 +13,11 @@ export default function LoginPage() {
     if (!USE_MOCKS) currentUser().then(setUser, () => setUser(null));
   }, []);
 
-  if (USE_MOCKS) return <div className="alert warn">Đang dùng API giả lập (mock): không cần đăng nhập.</div>;
+  if (USE_MOCKS) return <div className="card auth"><h1>Tài khoản</h1><div className="alert warn" style={{ margin: 0 }}>Đang dùng API giả lập (mock): không cần đăng nhập.</div></div>;
 
   if (user)
     return (
-      <div className="card">
+      <div className="card auth">
         <h1>Tài khoản</h1>
         <p>Đang đăng nhập: <strong>{user.email}</strong></p>
         <button className="secondary" onClick={() => signOut().then(() => setUser(null))}>Đăng xuất</button>
@@ -26,7 +26,7 @@ export default function LoginPage() {
 
   return (
     <form
-      className="card"
+      className="card auth"
       onSubmit={async (e) => {
         e.preventDefault();
         const f = new FormData(e.currentTarget);

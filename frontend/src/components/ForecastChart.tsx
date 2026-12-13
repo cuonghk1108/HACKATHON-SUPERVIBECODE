@@ -71,14 +71,14 @@ export function ForecastChart({forecast, promises, stock}: {forecast:ForecastPoi
       <div style={{ width: "100%", height: 280 }}>
         <ResponsiveContainer>
           <LineChart data={data} margin={{ left: 0, right: 16, top: 8 }}>
-            <CartesianGrid stroke="#e2ddd8" vertical={false} />
-            <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{ fill: "#5f5a55", fontSize: 13 }} />
-            <YAxis axisLine={false} tickLine={false} tick={{ fill: "#5f5a55", fontSize: 13 }} tickFormatter={(v: number) => `${v / 1_000_000} tr`} />
+            <CartesianGrid stroke="#eef0f3" vertical={false} />
+            <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{ fill: "#6b7280", fontSize: 12 }} />
+            <YAxis axisLine={false} tickLine={false} tick={{ fill: "#6b7280", fontSize: 12 }} tickFormatter={(v: number) => `${v / 1_000_000} tr`} />
             <Tooltip formatter={(v) => vnd(Number(v))} />
             <Legend verticalAlign="top" align="left" iconType="plainline" wrapperStyle={{ fontSize: 13, paddingBottom: 8 }} />
-            <ReferenceLine y={0} stroke="#1a1817" />
-            <Line name="Đúng hẹn" dataKey="baseline" stroke="#1a1817" strokeWidth={2} dot={false} isAnimationActive={false} />
-            {late && <Line name={`Trả chậm ${delay} ngày`} dataKey="late" stroke="#990f3d" strokeWidth={2} strokeDasharray="6 3" dot={false} isAnimationActive={false} />}
+            <ReferenceLine y={0} stroke="#9ca3af" strokeDasharray="3 3" />
+            <Line name="Đúng hẹn" dataKey="baseline" stroke="#0e7c86" strokeWidth={2.5} dot={false} isAnimationActive={false} />
+            {late && <Line name={`Trả chậm ${delay} ngày`} dataKey="late" stroke="#b4234a" strokeWidth={2} strokeDasharray="6 3" dot={false} isAnimationActive={false} />}
           </LineChart>
         </ResponsiveContainer>
       </div>

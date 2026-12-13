@@ -11,7 +11,7 @@ function VietQr({ pr }: { pr: PaymentRequest }) {
   useEffect(() => {
     QRCode.toDataURL(vietqrPayload(pr.amount_vnd, pr.reference), { margin: 1, width: 128 }).then(setSrc, () => setSrc(""));
   }, [pr.amount_vnd, pr.reference]);
-  return src ? <img src={src} width={96} height={96} alt={`VietQR ${vnd(pr.amount_vnd)}, nội dung ${pr.reference}`} /> : <div className="qr">QR</div>;
+  return src ? <img className="qr-img" src={src} width={108} height={108} alt={`VietQR ${vnd(pr.amount_vnd)}, nội dung ${pr.reference}`} /> : <div className="qr">QR</div>;
 }
 
 const OUTCOME: Record<WebhookResult["result"], [string, "ok" | "warn" | "err"]> = {
