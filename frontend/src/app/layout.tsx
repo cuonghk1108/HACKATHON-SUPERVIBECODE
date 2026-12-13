@@ -23,10 +23,21 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <header className="top">
           <Link href="/" className="brand"><i aria-hidden />CashFlow Guard</Link>
           <Nav />
-          <span className="sim">Dữ liệu giả lập</span>
+          <a className="sim" href="#disclaimer">Dữ liệu giả lập</a>
           <ThemeToggle />
         </header>
         <main>{children}</main>
+        <aside id="disclaimer" className="disclaimer" aria-label="Lưu ý">
+          <div>
+            <strong>Lưu ý</strong>
+            <p>
+              Đây chỉ là sản phẩm minh hoạ làm cho vòng Internal Hackathon của GDG-HUST. Hiện tại toàn bộ khách hàng, hóa đơn,
+              số dư và giao dịch đều là dữ liệu giả lập; thanh toán QR chỉ mô phỏng và không chuyển tiền thật. Kết quả AI trích xuất
+              có thể sai, luôn kiểm tra lại trước khi xác nhận. Sản phẩm chưa sẵn sàng cho mục đích tài chính thực tế và vẫn đang
+              được tiếp tục hoàn thiện.
+            </p>
+          </div>
+        </aside>
       </body>
     </html>
   );

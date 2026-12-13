@@ -99,7 +99,6 @@ export default function Home() {
       <footer className="foot">
         <span className="brand"><i aria-hidden />CashFlow Guard</span>
         <nav><Link href="/review">Duyệt lời hẹn</Link><Link href="/dashboard">Dòng tiền</Link><Link href="/login">Tài khoản</Link></nav>
-        <span className="muted">Dự án hackathon 12/2026 · Dữ liệu giả lập, không chuyển tiền thật.</span>
       </footer>
     </>
   );
