@@ -73,7 +73,7 @@ export function ForecastChart({forecast, promises, stock}: {forecast:ForecastPoi
       </div>
       {error && <div className="alert err" role="alert">{error}</div>}
       <div className="chart-key"><span><i />Đúng hẹn</span>{late && <span><i className="late" />Trả chậm {delay} ngày</span>}</div>
-      <div className="chart" style={{ width: "100%", height: 340 }}>
+      <div className="chart" style={{ width: "100%", height: 300 }}>
         <ResponsiveContainer>
           <ComposedChart data={data} margin={{ left: 0, right: 8, top: 12 }}>
             <defs>
