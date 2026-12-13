@@ -1,0 +1,12 @@
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	@api path /api /api/*
+	reverse_proxy @api api:8000
+
+	reverse_proxy web:3000
+}

@@ -20,6 +20,11 @@ class Integration(unittest.TestCase):
         self.assertEqual(r.status_code, 200, r.text)
         return r.json()
 
+    def test_health_endpoint_checks_database(self):
+        response = self.client.get("/api/healthz")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json(), {"status": "ok"})
+
     def test_dashboard_contract(self):
         path = "/api/cashflow?as_of=2026-12-10"
         base = self.client.get(path).json()

@@ -19,6 +19,8 @@ Từ thư mục gốc chạy `npm ci`, sau đó `npm run dev` hoặc `npm run bu
 
 ## Package manifests · npm + Python
 
+Personal VPS deployment instructions: [step-by-step guide](docs/deployment/personal-vps.md).
+
 Manifest JavaScript đã được chuyển về `package.json` và `package-lock.json` tại thư mục gốc; từ đây chạy `npm ci` ở root. Manifest frontend cũ trong `frontend/` đã được gỡ để tránh hai lockfile độc lập. Các thư viện Python vẫn được quản lý theo chuẩn Python trong `backend/requirements.txt` và `backend/requirements-test.txt`; bước khởi tạo tạo `.venv` và cài chúng tự động.
 
 ## PostgreSQL cục bộ · Docker Compose
