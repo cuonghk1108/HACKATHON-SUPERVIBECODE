@@ -1,11 +1,12 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Worker } from "tesseract.js";
 
 export function ChatScreenshot({ disabled, onUse }: { disabled: boolean; onUse: (message: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState("");
   const [notice, setNotice] = useState("");
+  const [over, setOver] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
 
   async function read(file: File) {
@@ -36,14 +37,35 @@ export function ChatScreenshot({ disabled, onUse }: { disabled: boolean; onUse: 
       try { await worker?.terminate(); } finally { setBusy(false); }
     }
   }
-  return <details className="card">
-    <summary>Đọc tin nhắn từ ảnh chat (AI05)</summary>
-    <label>Chọn ảnh để đọc ngay trong trình duyệt
+  // Paste a screenshot from the clipboard anywhere on the page; plain text pastes are left alone.
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const file = [...(e.clipboardData?.files ?? [])].find(f => f.type.startsWith("image/"));
+      if (file && !disabled && !busy) { e.preventDefault(); void read(file); }
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  });
+
+  return <details className="card" open>
+    <summary>Đọc tin nhắn từ ảnh chụp đoạn chat</summary>
+    <label
+      className={`drop${over ? " over" : ""}${busy ? " busy" : ""}`}
+      onDragOver={e => { e.preventDefault(); setOver(true); }}
+      onDragLeave={() => setOver(false)}
+      onDrop={e => {
+        e.preventDefault(); setOver(false);
+        const file = e.dataTransfer.files?.[0]; if (file && !disabled && !busy) void read(file);
+      }}
+    >
+      <span className="drop-art" aria-hidden><i /><i /><i /></span>
+      <strong>{busy ? "Đang đọc ảnh…" : over ? "Thả ra là đọc ngay" : "Kéo ảnh chụp đoạn chat vào đây"}</strong>
+      <span>hoặc bấm để chọn ảnh, hay dán bằng ⌘V / Ctrl+V · PNG, JPG tối đa 5 MB</span>
       <input type="file" accept="image/png,image/jpeg" disabled={disabled || busy} onChange={e => {
         const file = e.target.files?.[0]; e.target.value = ""; if (file) void read(file);
       }} />
     </label>
-    <p role="status">{busy ? "Đang đọc chữ tiếng Việt…" : notice}</p>
+    <p role="status" className="muted">{busy ? "Ảnh được đọc ngay trên máy bạn, không gửi đi đâu." : notice}</p>
     {draft && <><label>Sửa nội dung hoặc bôi đen lời của khách
       <textarea ref={field} value={draft} onChange={e => setDraft(e.target.value)} />
     </label><button disabled={disabled || busy} onClick={() => {
