@@ -30,8 +30,8 @@ export function PromiseCard({ promise, invoices, onConfirmed, local }: { promise
   }
 
   return (
-    <div className="card">
-      <div className="row" style={{ justifyContent: "space-between", marginBottom: 8 }}>
+    <div className="promise">
+      <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
         {done ? (
           <span className="badge ok">Đã duyệt</span>
         ) : promise.needs_review ? (

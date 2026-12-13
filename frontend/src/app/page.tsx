@@ -63,25 +63,14 @@ export default function ReviewPage() {
 
   return (
     <>
-      <header className="page-head">
-        <div>
-          <p className="eyebrow">Bước 1 · Đọc tin nhắn</p>
-          <h1>Duyệt lời hẹn thanh toán</h1>
-          <p className="muted">Dán tin nhắn của khách, AI tách số tiền và ngày hẹn. Bạn kiểm tra, sửa và xác nhận trước khi đưa vào dự báo.</p>
-        </div>
-      </header>
-      {USE_AI02 && <ZaloInbox disabled={loading} onUse={m=>{
-        setMessage(m.masked); setOaTimestamp(m.sent_at); setSentOn(m.sent_at.slice(0,10)); setInvoiceId("");
-        setPreview(""); setResult(null); setError("");
-      }}/>}
-      <ChatScreenshot disabled={loading} onUse={text => {
-        setMessage(text); setPreview(""); setResult(null); setError(""); setSentOn(""); setOaTimestamp("");
-      }} />
+      <h1>Duyệt lời hẹn thanh toán</h1>
+      <p className="lede">Dán tin nhắn của khách. AI tách số tiền và ngày hẹn, bạn sửa nếu cần rồi xác nhận. Khoản chưa xác nhận không vào dự báo.</p>
+      <div className="split">
+      <div>
       {USE_MOCKS && <div className="alert warn">{USE_AI02 ? "AI02 kết nối FastAPI. Công nợ và QR dùng dữ liệu mẫu." : "Đang dùng API giả lập. Kết quả AI và số liệu là dữ liệu mẫu."}</div>}
-      <div className="card">
-        <h2>Tin nhắn của khách</h2>
+      <div className="thread">
         <label>
-          Nội dung
+          Khách hàng
           <textarea disabled={loading} value={message} onChange={(e) => {
             setMessage(e.target.value); setPreview(""); setResult(null);
           }} maxLength={8000} />
@@ -111,6 +100,15 @@ export default function ReviewPage() {
         </div>
       </div>
 
+      {USE_AI02 && <ZaloInbox disabled={loading} onUse={m=>{
+        setMessage(m.masked); setOaTimestamp(m.sent_at); setSentOn(m.sent_at.slice(0,10)); setInvoiceId("");
+        setPreview(""); setResult(null); setError("");
+      }}/>}
+      <ChatScreenshot disabled={loading} onUse={text => {
+        setMessage(text); setPreview(""); setResult(null); setError(""); setSentOn(""); setOaTimestamp("");
+      }} />
+      </div>
+      <div>
       {error && <div className="alert err" role="alert">{error}</div>}
 
       {result && (
@@ -153,6 +151,15 @@ export default function ReviewPage() {
           )}
         </>
       )}
+      {!result && !error && (
+        <div className="empty">
+          <strong>Kết quả trích xuất hiện ở đây</strong>
+          Mỗi lời hẹn kèm câu gốc trong tin nhắn để bạn đối chiếu.
+          <ul><li>Số tiền</li><li>Ngày hẹn</li><li>Hóa đơn liên kết</li><li>Độ tin cậy</li></ul>
+        </div>
+      )}
+      </div>
+      </div>
       {USE_AI02 && <InboundDraft />}
     </>
   );
