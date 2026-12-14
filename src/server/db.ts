@@ -26,26 +26,31 @@ const _latencies: number[] = [];
 export function loadBackendEnvOnce(): void {
   if (_envLoaded) return;
   _envLoaded = true;
-  const envFile = path.join(process.cwd(), "backend", ".env");
-  try {
-    if (!fs.existsSync(envFile)) return;
-    const raw = fs.readFileSync(envFile, "utf8");
-    for (const line of raw.split(/\r?\n/)) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith("#")) continue;
-      const idx = trimmed.indexOf("=");
-      if (idx <= 0) continue;
-      const key = trimmed.slice(0, idx).trim();
-      let val = trimmed.slice(idx + 1).trim();
-      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-        val = val.slice(1, -1);
+  const envFiles = [
+    path.join(process.cwd(), ".env"),
+    path.join(process.cwd(), "backend", ".env"),
+  ];
+  for (const envFile of envFiles) {
+    try {
+      if (!fs.existsSync(/*turbopackIgnore: true*/ envFile)) continue;
+      const raw = fs.readFileSync(/*turbopackIgnore: true*/ envFile, "utf8");
+      for (const line of raw.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith("#")) continue;
+        const idx = trimmed.indexOf("=");
+        if (idx <= 0) continue;
+        const key = trimmed.slice(0, idx).trim();
+        let val = trimmed.slice(idx + 1).trim();
+        if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+          val = val.slice(1, -1);
+        }
+        if (process.env[key] === undefined || process.env[key] === "") {
+          process.env[key] = val;
+        }
       }
-      if (process.env[key] === undefined || process.env[key] === "") {
-        process.env[key] = val;
-      }
+    } catch {
+      // ignore read errors on read-only paths
     }
-  } catch {
-    // ignore read errors on read-only paths
   }
 }
 
