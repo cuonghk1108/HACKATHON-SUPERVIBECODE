@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   AlertCircle,
   Camera,
@@ -509,50 +510,56 @@ export function BarcodeFulfillPanel({ asOf, onMutated, onQaUpdate, onNextStep }:
       </div>
 
       {/* Inline PDF Preview Modal */}
-      {pdfPreviewOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Xem trước hóa đơn PDF INV-001"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#101828]/50 p-4 backdrop-blur-[1px]"
-        >
-          <div className="flex h-[82vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[#EAECF0] bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#EAECF0] px-4 py-3">
-              <div className="flex items-center gap-2">
-                <FileText className="h-4 w-4 text-[#D71920]" />
-                <strong className="text-[14px] text-[#101828]">Hóa đơn bán hàng INV-001.pdf · 45.000.000 đ</strong>
+      {pdfPreviewOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Xem trước hóa đơn PDF INV-001"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setPdfPreviewOpen(false);
+            }}
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-[#101828]/50 p-4 backdrop-blur-[1px]"
+          >
+            <div className="flex h-[82vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[#EAECF0] bg-white shadow-2xl">
+              <div className="flex items-center justify-between border-b border-[#EAECF0] px-4 py-3">
+                <div className="flex items-center gap-2">
+                  <FileText className="h-4 w-4 text-[#D71920]" />
+                  <strong className="text-[14px] text-[#101828]">Hóa đơn bán hàng INV-001.pdf · 45.000.000 đ</strong>
+                </div>
+                <div className="flex items-center gap-2">
+                  <a
+                    href={pdfInlineUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#EAECF0] px-2.5 py-1 text-[12px] font-medium text-[#A90F16] hover:bg-[#FFF5F5]"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Mở tab mới
+                  </a>
+                  <a
+                    href={pdfDownloadUrl}
+                    download="INV-001.pdf"
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#D71920] px-2.5 py-1 text-[12px] font-semibold text-white hover:bg-[#A90F16]"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Tải PDF
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setPdfPreviewOpen(false)}
+                    className="rounded-lg p-1 text-[#475467] hover:bg-[#F2F4F7]"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <a
-                  href={pdfInlineUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 rounded-lg border border-[#EAECF0] px-2.5 py-1 text-[12px] font-medium text-[#A90F16] hover:bg-[#FFF5F5]"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" />
-                  Mở tab mới
-                </a>
-                <a
-                  href={pdfDownloadUrl}
-                  download="INV-001.pdf"
-                  className="inline-flex items-center gap-1 rounded-lg bg-[#D71920] px-2.5 py-1 text-[12px] font-semibold text-white hover:bg-[#A90F16]"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  Tải PDF
-                </a>
-                <button
-                  type="button"
-                  onClick={() => setPdfPreviewOpen(false)}
-                  className="rounded-lg p-1 text-[#475467] hover:bg-[#F2F4F7]"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
+              <iframe title="INV-001.pdf" src={pdfInlineUrl} className="h-full w-full flex-1 bg-[#F9FAFB]" />
             </div>
-            <iframe title="INV-001.pdf" src={pdfInlineUrl} className="h-full w-full flex-1 bg-[#F9FAFB]" />
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

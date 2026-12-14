@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Building2, Check, Copy, Info, Loader2, MessageSquareShare, Send, X } from "lucide-react";
 import { dmy, vnd } from "@/lib/format";
 import { sendZaloCsMessage } from "@/lib/auth";
@@ -51,7 +52,21 @@ export function ZaloReminderDialog({ target, zaloOaConnected, onConnectOa, onClo
     }
   }, [target]);
 
-  if (!target) return null;
+  useEffect(() => {
+    if (!target) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [target, onClose]);
+
+  if (!target || typeof document === "undefined") return null;
 
   async function handleCopy() {
     try {
@@ -85,14 +100,17 @@ export function ZaloReminderDialog({ target, zaloOaConnected, onConnectOa, onClo
     }
   }
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="zalo-dialog-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#101828]/45 p-4 backdrop-blur-[1px]"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-[#101828]/45 p-4 backdrop-blur-[1px]"
     >
-      <div className="w-full max-w-lg rounded-2xl border border-[#EAECF0] bg-white p-5 shadow-[0_14px_38px_rgba(32,33,36,0.22)]">
+      <div className="my-auto max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#EAECF0] bg-white p-5 shadow-[0_14px_38px_rgba(32,33,36,0.22)]">
         <div className="flex items-start justify-between gap-3 border-b border-[#EAECF0] pb-3.5">
           <div className="flex items-center gap-2.5">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FFF5F5] text-[#D71920]">
@@ -210,6 +228,7 @@ export function ZaloReminderDialog({ target, zaloOaConnected, onConnectOa, onClo
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -84,47 +84,48 @@ export function LiveKpiHeader({
         onClick={() => onSelectStep(5)}
         className="cfg-card cfg-card-hover kpi-updated group flex flex-col justify-between p-4 text-left cursor-pointer"
       >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-[#FFF5F5] text-[#D71920]">
+        <div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-[#FFF5F5] text-[#D71920]">
               <Wallet className="h-4 w-4" />
             </span>
-            <span className="text-[12px] font-semibold uppercase tracking-wide text-[#667085]">
-              Tiền mặt thực tế
+            <span
+              className={`inline-flex shrink-0 whitespace-nowrap items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                qrInflow > 0
+                  ? "bg-[#F0FDF4] text-[#16A34A]"
+                  : liquidityDanger
+                    ? "bg-[#FFFBEB] text-[#D97706]"
+                    : "bg-[#F0FDF4] text-[#16A34A]"
+              }`}
+            >
+              {qrInflow > 0 ? "Đã đối soát QR" : liquidityDanger ? "Cần thu sớm" : "Thanh khoản tốt"}
             </span>
           </div>
-          <span
-            className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-              qrInflow > 0
-                ? "bg-[#F0FDF4] text-[#16A34A]"
-                : liquidityDanger
-                  ? "bg-[#FFFBEB] text-[#D97706]"
-                  : "bg-[#F0FDF4] text-[#16A34A]"
-            }`}
-          >
-            {qrInflow > 0 ? "Đã đối soát QR" : liquidityDanger ? "Cần thu sớm" : "Thanh khoản tốt"}
-          </span>
+
+          <p className="mt-3 text-[11.5px] font-semibold uppercase tracking-wide text-[#667085]">
+            Tiền mặt thực tế
+          </p>
+
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span
+              title={vnd(cf.balance_vnd)}
+              className="tabular-nums text-[23px] font-bold leading-none tracking-tight text-[#101828]"
+            >
+              {vnd(cf.balance_vnd)}
+            </span>
+          </div>
         </div>
 
-        <div className="mt-3 flex items-baseline gap-2">
-          <span
-            title={vnd(cf.balance_vnd)}
-            className="tabular-nums truncate text-[25px] font-bold leading-none tracking-tight text-[#101828]"
-          >
-            {vnd(cf.balance_vnd)}
-          </span>
-        </div>
-
-        <div className="mt-3 flex items-center justify-between text-[12px]">
+        <div className="mt-3 flex items-center justify-between gap-2 text-[12px]">
           {qrInflow > 0 ? (
             <span className="inline-flex items-center gap-1 font-medium text-[#16A34A]">
-              <ArrowUpRight className="h-3.5 w-3.5" />
-              +{vndShort(qrInflow)} ({cf.ledger.length} giao dịch QR)
+              <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
+              +{vndShort(qrInflow)} ({cf.ledger.length} GD QR)
             </span>
           ) : (
-            <span className="text-[#667085]">Số dư đầu kỳ SQLite · Chưa thu QR</span>
+            <span className="text-[#667085]">Số dư đầu kỳ SQLite</span>
           )}
-          <span className="text-[11px] font-semibold text-[#D71920] opacity-0 transition group-hover:opacity-100">
+          <span className="shrink-0 whitespace-nowrap text-[11px] font-semibold text-[#D71920] opacity-0 transition group-hover:opacity-100">
             Sổ quỹ →
           </span>
         </div>
@@ -136,42 +137,43 @@ export function LiveKpiHeader({
         onClick={() => onSelectStep(3)}
         className="cfg-card cfg-card-hover kpi-updated group flex flex-col justify-between p-4 text-left cursor-pointer"
       >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-[#F2F4F7] text-[#344054]">
+        <div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-[#F2F4F7] text-[#344054]">
               <Scale className="h-4 w-4" />
             </span>
-            <span className="text-[12px] font-semibold uppercase tracking-wide text-[#667085]">
-              Phải thu / Phải trả
+            {nextPayableDue && (
+              <span className="inline-flex shrink-0 whitespace-nowrap items-center rounded-full bg-[#FFFBEB] px-2.5 py-0.5 text-[11px] font-semibold text-[#B45309]">
+                Hạn trả {dm(nextPayableDue)}
+              </span>
+            )}
+          </div>
+
+          <p className="mt-3 text-[11.5px] font-semibold uppercase tracking-wide text-[#667085]">
+            Phải thu / Phải trả
+          </p>
+
+          <div className="mt-1.5 flex items-baseline gap-1.5">
+            <span className="tabular-nums text-[23px] font-bold leading-none tracking-tight text-[#101828]">
+              {vndShort(receivable)}
+            </span>
+            <span className="text-[16px] font-normal text-[#98A2B3]">/</span>
+            <span className="tabular-nums text-[23px] font-bold leading-none tracking-tight text-[#D71920]">
+              {vndShort(payable)}
             </span>
           </div>
-          {nextPayableDue && (
-            <span className="inline-flex items-center rounded-full bg-[#FFFBEB] px-2 py-0.5 text-[11px] font-semibold text-[#B45309]">
-              Hạn trả {dm(nextPayableDue)}
-            </span>
-          )}
         </div>
 
-        <div className="mt-3 flex items-baseline gap-1.5">
-          <span className="tabular-nums text-[24px] font-bold leading-none tracking-tight text-[#101828]">
-            {vndShort(receivable)}
-          </span>
-          <span className="text-[17px] font-normal text-[#98A2B3]">/</span>
-          <span className="tabular-nums text-[24px] font-bold leading-none tracking-tight text-[#D71920]">
-            {vndShort(payable)}
-          </span>
-        </div>
-
-        <div className="mt-3 flex items-center justify-between text-[12px]">
+        <div className="mt-3 flex items-center justify-between gap-2 text-[12px]">
           {payable > receivable ? (
             <span className="inline-flex items-center gap-1 font-medium text-[#B45309]">
-              <ArrowDownRight className="h-3.5 w-3.5" />
-              Lệch phải trả +{vndShort(payable - receivable)}
+              <ArrowDownRight className="h-3.5 w-3.5 shrink-0" />
+              Lệch trả +{vndShort(payable - receivable)}
             </span>
           ) : (
-            <span className="font-medium text-[#16A34A]">Phải thu đủ bù phải trả</span>
+            <span className="font-medium text-[#16A34A]">Thu đủ bù trả</span>
           )}
-          <span className="tabular-nums text-[11px] text-[#667085]">
+          <span className="tabular-nums shrink-0 whitespace-nowrap text-[11px] text-[#667085]">
             {cf.invoices.length} thu · {cf.payables.filter((p) => p.status === "open").length} trả
           </span>
         </div>
@@ -185,38 +187,39 @@ export function LiveKpiHeader({
           (activeLow?.balance_vnd ?? 0) < 0 ? "border-[#FECACA] bg-[#FEF2F2]/40 hover:border-[#DC2626]/60" : ""
         }`}
       >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+        <div>
+          <div className="flex items-center justify-between gap-2">
             <span
-              className={`flex h-8 w-8 items-center justify-center rounded-[10px] ${
+              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] ${
                 (activeLow?.balance_vnd ?? 0) < 0 ? "bg-[#FEF2F2] text-[#DC2626]" : "bg-[#F0FDF4] text-[#16A34A]"
               }`}
             >
               <TrendingDown className="h-4 w-4" />
             </span>
-            <span className="text-[12px] font-semibold uppercase tracking-wide text-[#667085]">
-              Đáy dòng tiền 7 ngày
+            <span
+              className={`inline-flex shrink-0 whitespace-nowrap items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                showWhatIf || (baseLow?.balance_vnd ?? 0) < 0
+                  ? "bg-[#FEF2F2] text-[#DC2626]"
+                  : "bg-[#F0FDF4] text-[#16A34A]"
+              }`}
+            >
+              {showWhatIf ? "What-if bật" : (baseLow?.balance_vnd ?? 0) < 0 ? "Thiếu hụt" : "An toàn"}
             </span>
           </div>
-          <span
-            className={`inline-flex shrink-0 whitespace-nowrap items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-              showWhatIf || (baseLow?.balance_vnd ?? 0) < 0
-                ? "bg-[#FEF2F2] text-[#DC2626]"
-                : "bg-[#F0FDF4] text-[#16A34A]"
-            }`}
-          >
-            {showWhatIf ? "What-if bật" : (baseLow?.balance_vnd ?? 0) < 0 ? "Thiếu hụt" : "An toàn"}
-          </span>
-        </div>
 
-        <div className="mt-3 flex items-baseline gap-2">
-          <span
-            className={`tabular-nums text-[25px] font-bold leading-none tracking-tight ${
-              (activeLow?.balance_vnd ?? 0) < 0 ? "text-[#DC2626]" : "text-[#16A34A]"
-            }`}
-          >
-            {activeLow ? vnd(activeLow.balance_vnd) : "—"}
-          </span>
+          <p className="mt-3 text-[11.5px] font-semibold uppercase tracking-wide text-[#667085]">
+            Đáy dòng tiền 7 ngày
+          </p>
+
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span
+              className={`tabular-nums text-[23px] font-bold leading-none tracking-tight ${
+                (activeLow?.balance_vnd ?? 0) < 0 ? "text-[#DC2626]" : "text-[#16A34A]"
+              }`}
+            >
+              {activeLow ? vnd(activeLow.balance_vnd) : "—"}
+            </span>
+          </div>
         </div>
 
         <div className="mt-3 flex items-center justify-between text-[12px]">
@@ -226,7 +229,7 @@ export function LiveKpiHeader({
             </span>
           ) : baseLow ? (
             <span className="text-[#667085]">
-              Đáy vào ngày <strong className="text-[#101828]">{dm(baseLow.date)}</strong> · Chưa bật What-if
+              Đáy ngày <strong className="text-[#101828]">{dm(baseLow.date)}</strong> · What-if tắt
             </span>
           ) : (
             <span className="text-[#667085]">Chưa có dữ liệu dự báo</span>
@@ -242,39 +245,40 @@ export function LiveKpiHeader({
           belowRop ? "border-[#FDE68A] bg-[#FFFBEB]/40 hover:border-[#D97706]/60" : ""
         }`}
       >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+        <div>
+          <div className="flex items-center justify-between gap-2">
             <span
-              className={`flex h-8 w-8 items-center justify-center rounded-[10px] ${
+              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] ${
                 belowRop ? "bg-[#FFFBEB] text-[#D97706]" : "bg-[#F0FDF4] text-[#16A34A]"
               }`}
             >
               {belowRop ? <PackageX className="h-4 w-4" /> : <PackageCheck className="h-4 w-4" />}
             </span>
-            <span className="text-[12px] font-semibold uppercase tracking-wide text-[#667085]">
-              Cảnh báo tồn kho
+            <span
+              className={`inline-flex shrink-0 whitespace-nowrap items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                belowRop ? "bg-[#FEF2F2] text-[#DC2626]" : "bg-[#F0FDF4] text-[#16A34A]"
+              }`}
+            >
+              {belowRop ? "Dưới ROP" : "Đủ an toàn"}
             </span>
           </div>
-          <span
-            className={`inline-flex shrink-0 whitespace-nowrap items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-              belowRop ? "bg-[#FEF2F2] text-[#DC2626]" : "bg-[#F0FDF4] text-[#16A34A]"
-            }`}
-          >
-            {belowRop ? "Dưới ROP" : "Đủ an toàn"}
-          </span>
-        </div>
 
-        <div className="mt-3 flex items-baseline gap-2">
-          {primaryStock ? (
-            <>
-              <span className="tabular-nums text-[25px] font-bold leading-none tracking-tight text-[#101828]">
-                {primaryStock.sku}: {primaryStock.stock}
-              </span>
-              <span className="text-[13px] font-medium text-[#667085]">thùng</span>
-            </>
-          ) : (
-            <span className="text-[18px] font-semibold text-[#667085]">Chưa có dữ liệu kho</span>
-          )}
+          <p className="mt-3 text-[11.5px] font-semibold uppercase tracking-wide text-[#667085]">
+            Cảnh báo tồn kho
+          </p>
+
+          <div className="mt-1.5 flex items-baseline gap-1.5">
+            {primaryStock ? (
+              <>
+                <span className="tabular-nums text-[23px] font-bold leading-none tracking-tight text-[#101828]">
+                  {primaryStock.sku}: {primaryStock.stock}
+                </span>
+                <span className="text-[13px] font-medium text-[#667085]">thùng</span>
+              </>
+            ) : (
+              <span className="text-[17px] font-semibold text-[#667085]">Chưa có dữ liệu kho</span>
+            )}
+          </div>
         </div>
 
         <div className="mt-3 flex items-center justify-between text-[12px]">

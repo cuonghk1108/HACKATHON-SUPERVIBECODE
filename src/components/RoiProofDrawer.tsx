@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect } from "react";
+import { createPortal } from "react-dom";
 import { Award, Clock, Coins, Info, ShieldAlert, TrendingUp, X } from "lucide-react";
 import type { QaCheckItem, QaScenarioId } from "@/lib/qa";
 import { QaCertificatePanel } from "@/components/QaCertificatePanel";
@@ -13,14 +15,31 @@ type RoiProofDrawerProps = {
 };
 
 export function RoiProofDrawer({ open, onClose, checks, asOf, onUpdateCheck }: RoiProofDrawerProps) {
-  if (!open) return null;
+  useEffect(() => {
+    if (!open) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open, onClose]);
 
-  return (
+  if (!open || typeof document === "undefined") return null;
+
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-label="Hồ sơ minh chứng ROI và Chứng chỉ QA"
-      className="fixed inset-0 z-50 flex justify-end bg-[#101828]/45 backdrop-blur-[1px]"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-[100] flex justify-end bg-[#101828]/45 backdrop-blur-[1px]"
     >
       <div className="flex h-full w-full max-w-xl flex-col bg-white shadow-[-10px_0_32px_rgba(32,33,36,0.2)]">
         {/* Drawer Header */}
@@ -107,6 +126,7 @@ export function RoiProofDrawer({ open, onClose, checks, asOf, onUpdateCheck }: R
           <QaCertificatePanel checks={checks} asOf={asOf} onUpdateCheck={onUpdateCheck} />
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

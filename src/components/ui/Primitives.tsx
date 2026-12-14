@@ -1,6 +1,7 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from "lucide-react";
 
 export type BadgeTone = "brand" | "neutral" | "success" | "warning" | "danger" | "info";
@@ -130,18 +131,32 @@ export function Modal({
   children: ReactNode;
   maxWidth?: string;
 }) {
-  if (!open) return null;
-  return (
+  useEffect(() => {
+    if (!open) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open, onClose]);
+
+  if (!open || typeof document === "undefined") return null;
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#101828]/50 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-[#101828]/50 p-4 backdrop-blur-[2px]"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className={`w-full ${maxWidth} rounded-[18px] border border-[#EAECF0] bg-white p-6 shadow-[0_20px_44px_-8px_rgba(16,24,40,0.2)]`}>
+      <div className={`my-auto max-h-[90vh] w-full overflow-y-auto ${maxWidth} rounded-[18px] border border-[#EAECF0] bg-white p-6 shadow-[0_20px_44px_-8px_rgba(16,24,40,0.2)]`}>
         <div className="flex items-start justify-between gap-3 border-b border-[#EAECF0] pb-4">
           <div>
             <h2 className="text-[17px] font-bold text-[#101828]">{title}</h2>
@@ -158,6 +173,7 @@ export function Modal({
         </div>
         <div className="mt-4">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

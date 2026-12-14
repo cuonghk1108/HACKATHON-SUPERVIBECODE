@@ -327,9 +327,9 @@ export function AppShell({
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Sticky Top Header */}
         <header className="sticky top-0 z-30 border-b border-[#EAECF0] bg-white/95 backdrop-blur-xs">
-          <div className="flex min-h-16 flex-wrap items-center justify-between gap-3 px-4 py-2.5 lg:px-6">
+          <div className="flex min-h-16 flex-wrap items-center justify-between gap-2 px-4 py-2 xl:flex-nowrap lg:px-6">
             {/* Left: Mobile Trigger + Breadcrumbs & Title */}
-            <div className="flex min-w-0 items-center gap-3">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
               <button
                 type="button"
                 onClick={() => setMobileOpen(true)}
@@ -361,7 +361,7 @@ export function AppShell({
             </div>
 
             {/* Right: Optional Contextual Toolbar + Notifications + Profile Dropdown */}
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex shrink-0 flex-wrap items-center gap-1.5 xl:flex-nowrap">
               {headerActions}
 
               {/* Notification Center */}
