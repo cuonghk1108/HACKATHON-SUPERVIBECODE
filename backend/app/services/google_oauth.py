@@ -116,6 +116,8 @@ def get_allowed_redirect_uris() -> set[str]:
         cfg["redirect_uri"],
         f"{cfg['backend_url']}/api/auth/google/callback",
         f"{cfg['frontend_url']}/api/auth/google/callback",
+        "https://cashflowguardai.click/api/auth/google/callback",
+        "https://www.cashflowguardai.click/api/auth/google/callback",
         "http://127.0.0.1:8000/api/auth/google/callback",
         "http://localhost:8000/api/auth/google/callback",
         "http://localhost:3000/api/auth/google/callback",
