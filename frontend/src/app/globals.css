@@ -1,60 +1,241 @@
-/* Work tool for money: white ground, near-black ink, fine rules instead of boxes.
-   Teal for actions, claret for shortfalls and errors, amber for "waiting on a person". */
-:root {
-  --bg: #fff;
-  --ink: #1a1817;
-  --muted: #5f5a55;
-  --rule: #e2ddd8;
-  --field: #b5aea7;
-  --accent: #0d7680;
-  --neg: #990f3d;
-  --neg-tint: #fbeef1;
-  --wait: #7a4f00;
-  --wait-tint: #fdf4e3;
-  --ok: #1d6b3f;
-  --ok-tint: #ebf5ee;
+@import "tailwindcss";
+
+@theme {
+  /* Primary Brand Red Palette */
+  --color-primary-50: #FFF5F5;
+  --color-primary-100: #FCE7E8;
+  --color-primary-200: #F8C9CC;
+  --color-primary-300: #F19DA2;
+  --color-primary-400: #E86A72;
+  --color-primary-500: #D71920;
+  --color-primary-600: #BE151C;
+  --color-primary-700: #A90F16;
+  --color-primary-800: #850D13;
+  --color-primary-900: #650A0E;
+
+  /* Neutral Palette */
+  --color-white: #FFFFFF;
+  --color-neutral-25: #FCFCFD;
+  --color-neutral-50: #F9FAFB;
+  --color-neutral-100: #F2F4F7;
+  --color-neutral-200: #EAECF0;
+  --color-neutral-300: #D0D5DD;
+  --color-neutral-400: #98A2B3;
+  --color-neutral-500: #667085;
+  --color-neutral-600: #475467;
+  --color-neutral-700: #344054;
+  --color-neutral-800: #1D2939;
+  --color-neutral-900: #101828;
+
+  /* Semantic Palette */
+  --color-success: #16A34A;
+  --color-success-bg: #F0FDF4;
+  --color-warning: #D97706;
+  --color-warning-bg: #FFFBEB;
+  --color-danger: #DC2626;
+  --color-danger-bg: #FEF2F2;
+  --color-info: #2563EB;
+  --color-info-bg: #EFF6FF;
+
+  /* Convenience aliases */
+  --color-primary: #D71920;
+  --color-primary-deep: #A90F16;
+  --color-primary-light: #FFF5F5;
+  --color-bg: #F9FAFB;
+  --color-surface: #FFFFFF;
+  --color-ink: #101828;
+  --color-ink-secondary: #475467;
+  --color-border: #EAECF0;
+
+  --font-sans: var(--font-brand), "Be Vietnam Pro", "Inter", system-ui, -apple-system, sans-serif;
 }
-* { box-sizing: border-box; min-width: 0; }
-body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
-main { max-width: 1040px; margin: 0 auto; padding: 28px 16px 64px; }
-.top { display: flex; gap: 24px; align-items: center; padding: 0 24px; border-bottom: 1px solid var(--rule); }
-.top nav { display: flex; gap: 20px; flex: 1; }
-.top nav a { padding: 14px 0 12px; border-bottom: 2px solid transparent; color: var(--muted); text-decoration: none; }
-.top nav a:hover { color: var(--ink); }
-.top nav a[aria-current="page"] { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent); }
-a { color: var(--accent); }
-h1 { font-size: 28px; line-height: 1.15; letter-spacing: -.01em; margin: 0 0 20px; }
-h2 { font-size: 16px; margin: 0 0 12px; }
-.card { border-top: 1px solid var(--ink); padding-top: 14px; margin-bottom: 32px; }
-.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 24px; margin-bottom: 32px; }
-.stats .card { border-top-color: var(--rule); margin: 0; }
-.stat { font-size: 26px; font-weight: 600; letter-spacing: -.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.row { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; }
-.pending { justify-content: space-between; align-items: center; padding: 10px 0; border-top: 1px solid var(--rule); }
-label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
-input, select, textarea { font: inherit; color: var(--ink); padding: 7px 9px; border: 1px solid var(--field); border-radius: 3px; background: var(--bg); }
-textarea { width: 100%; min-height: 80px; }
-button { font: inherit; font-weight: 600; padding: 7px 14px; border-radius: 3px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
-button:hover { background: color-mix(in srgb, var(--accent) 85%, #000); }
-button.secondary { background: var(--bg); color: var(--accent); }
-button.secondary:hover { background: color-mix(in srgb, var(--accent) 8%, #fff); }
-button:disabled { opacity: .45; cursor: not-allowed; }
-button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.badge { display: inline-block; padding: 1px 6px; border-radius: 2px; font-size: 12px; font-weight: 600; background: #f0ede9; color: var(--muted); white-space: nowrap; }
-.badge.warn { background: var(--wait-tint); color: var(--wait); }
-.badge.ok { background: var(--ok-tint); color: var(--ok); }
-.badge.err { background: var(--neg-tint); color: var(--neg); }
-.alert { padding: 8px 12px; margin-bottom: 16px; border-left: 3px solid var(--field); background: #f7f5f3; }
-.alert p { margin: 4px 0 0; }
-.alert.err { border-left-color: var(--neg); background: var(--neg-tint); color: var(--neg); }
-.alert.warn { border-left-color: #c98a00; background: var(--wait-tint); color: var(--wait); }
-.alert.ok { border-left-color: var(--ok); background: var(--ok-tint); color: var(--ok); }
-blockquote { margin: 0 0 12px; padding: 2px 0 2px 12px; border-left: 3px solid var(--field); }
-.muted { color: var(--muted); font-size: 13px; }
-table { width: 100%; border-collapse: collapse; }
-th { font-size: 13px; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--ink); }
-th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--rule); font-size: 14px; }
-th:first-child, td:first-child { padding-left: 0; }
-td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-details { padding: 4px 0; }
-.qr { width: 64px; height: 64px; border: 3px solid var(--ink); border-radius: 2px; display: grid; place-items: center; text-align: center; font-size: 11px; line-height: 1.2; background: repeating-linear-gradient(45deg, #fff 0 6px, #eeeae6 6px 12px); }
+
+:root {
+  /* Primary Tokens */
+  --cfg-primary-50: #FFF5F5;
+  --cfg-primary-100: #FCE7E8;
+  --cfg-primary-200: #F8C9CC;
+  --cfg-primary-300: #F19DA2;
+  --cfg-primary-400: #E86A72;
+  --cfg-primary-500: #D71920;
+  --cfg-primary-600: #BE151C;
+  --cfg-primary-700: #A90F16;
+  --cfg-primary-800: #850D13;
+  --cfg-primary-900: #650A0E;
+
+  /* Neutral Tokens */
+  --cfg-white: #FFFFFF;
+  --cfg-neutral-25: #FCFCFD;
+  --cfg-neutral-50: #F9FAFB;
+  --cfg-neutral-100: #F2F4F7;
+  --cfg-neutral-200: #EAECF0;
+  --cfg-neutral-300: #D0D5DD;
+  --cfg-neutral-400: #98A2B3;
+  --cfg-neutral-500: #667085;
+  --cfg-neutral-600: #475467;
+  --cfg-neutral-700: #344054;
+  --cfg-neutral-800: #1D2939;
+  --cfg-neutral-900: #101828;
+
+  /* Semantic Tokens */
+  --cfg-success: #16A34A;
+  --cfg-success-bg: #F0FDF4;
+  --cfg-warning: #D97706;
+  --cfg-warning-bg: #FFFBEB;
+  --cfg-danger: #DC2626;
+  --cfg-danger-bg: #FEF2F2;
+  --cfg-info: #2563EB;
+  --cfg-info-bg: #EFF6FF;
+
+  /* Spacing scale (4px multiples) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-20: 80px;
+
+  /* Radii */
+  --radius-input: 10px;
+  --radius-button: 10px;
+  --radius-badge: 999px;
+  --radius-card-sm: 12px;
+  --radius-card: 16px;
+  --radius-card-lg: 20px;
+  --radius-modal: 18px;
+  --radius-dropdown: 12px;
+
+  /* Subtle Enterprise Shadows */
+  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.03);
+  --shadow-card-hover: 0 4px 12px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
+  --shadow-dropdown: 0 10px 24px -4px rgba(16, 24, 40, 0.1), 0 4px 8px -2px rgba(16, 24, 40, 0.05);
+  --shadow-modal: 0 20px 44px -8px rgba(16, 24, 40, 0.18), 0 8px 16px -4px rgba(16, 24, 40, 0.08);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--cfg-neutral-50);
+  color: var(--cfg-neutral-900);
+  font-family: var(--font-brand), "Be Vietnam Pro", "Inter", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Enterprise Card Surfaces (keeps .m3-card alias synchronized across existing panels) */
+.cfg-card,
+.m3-card {
+  background: var(--cfg-white);
+  border: 1px solid var(--cfg-neutral-200);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+}
+
+.cfg-card-sm {
+  background: var(--cfg-white);
+  border: 1px solid var(--cfg-neutral-200);
+  border-radius: var(--radius-card-sm);
+  box-shadow: var(--shadow-card);
+}
+
+.cfg-card-hover {
+  transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+}
+
+.cfg-card-hover:hover {
+  border-color: var(--cfg-neutral-300);
+  box-shadow: var(--shadow-card-hover);
+}
+
+.cfg-card-elevated,
+.m3-card-elevated {
+  background: var(--cfg-white);
+  border: 1px solid var(--cfg-neutral-200);
+  border-radius: var(--radius-modal);
+  box-shadow: var(--shadow-modal);
+}
+
+/* Subtle KPI highlight pulse in brand red tint when real backend data updates */
+@keyframes kpiPulse {
+  0% {
+    background-color: rgba(215, 25, 32, 0.08);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+.kpi-updated {
+  animation: kpiPulse 0.8s ease-out;
+}
+
+@keyframes scanLine {
+  0% {
+    transform: translateY(0%);
+  }
+  50% {
+    transform: translateY(100%);
+  }
+  100% {
+    transform: translateY(0%);
+  }
+}
+
+.scanner-beam {
+  animation: scanLine 2.4s ease-in-out infinite;
+}
+
+/* Focus visibility for WCAG 2.2 AA accessibility */
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+a:focus-visible,
+[role="button"]:focus-visible,
+[role="switch"]:focus-visible {
+  outline: 2px solid var(--cfg-primary-500);
+  outline-offset: 2px;
+}
+
+/* Respect prefers-reduced-motion */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Subtle custom scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #D0D5DD;
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #98A2B3;
+}

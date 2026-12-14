@@ -1,7 +1,10 @@
 import json
+import os
+import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
@@ -9,7 +12,6 @@ from backend.app.main import app
 from backend.app.services.forecast import (
     forecast_cashflow, compute_inventory_metrics, build_decision_advisory,
 )
-from tests.postgres_test_utils import isolated_postgres_schema
 
 DAY = date(2026, 12, 10)
 
@@ -24,7 +26,9 @@ class ForecastTests(unittest.TestCase):
         self.assertIsNone(cash["priority_promise_id"])
 
     def test_demo_api_and_isolation(self):
-        with isolated_postgres_schema(), TestClient(app) as client:
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(
+            os.environ, CASHFLOW_INIT="demo", CASHFLOW_DB_PATH=str(Path(tmp)/"test.db")
+        ), TestClient(app) as client:
             query = {"as_of": DAY.isoformat()}
             path = "/api/forecast/cashflow"
             base = client.get(path, params=query).json()

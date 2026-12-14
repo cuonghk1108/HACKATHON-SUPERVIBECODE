@@ -1,43 +1,23 @@
 services:
-  postgres:
-    image: postgres:17-alpine
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: cashflow
-      POSTGRES_USER: cashflow
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.vps}
-    volumes:
-      - cashflow_vps_postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U cashflow -d cashflow"]
-      interval: 5s
-      timeout: 3s
-      retries: 12
-      start_period: 10s
-
   api:
     build:
       context: .
       dockerfile: Dockerfile.backend
     restart: unless-stopped
+    env_file:
+      - path: ./backend/.env
+        required: false
     environment:
-      DATABASE_URL: postgresql://cashflow:${POSTGRES_PASSWORD}@postgres:5432/cashflow
-      CASHFLOW_INIT: ${CASHFLOW_INIT:-empty}
+      APP_ENV: production
+      COOKIE_SECURE: "true"
+      CASHFLOW_DB_PATH: /app/backend/data/cashflow-prod.sqlite3
+      CASHFLOW_INIT: ${CASHFLOW_INIT:-demo}
       AI02_MODE: ${AI02_MODE:-local}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
-      ZALO_APP_ID: ${ZALO_APP_ID:-}
-      ZALO_OA_ID: ${ZALO_OA_ID:-}
-      ZALO_OA_SECRET: ${ZALO_OA_SECRET:-}
-      ZALO_REVIEW_TOKEN: ${ZALO_REVIEW_TOKEN:-}
-      CORS_ORIGINS: ${CORS_ORIGINS:-}
     expose:
       - "8000"
     volumes:
+      - cashflow_vps_sqlite_data:/app/backend/data
       - cashflow_vps_backups:/app/data/backups
-    depends_on:
-      postgres:
-        condition: service_healthy
     healthcheck:
       test:
         - CMD
@@ -47,17 +27,20 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
-      start_period: 30s
+      start_period: 20s
 
   web:
     build:
       context: .
       dockerfile: Dockerfile.frontend
       args:
-        NEXT_PUBLIC_API_BASE: ${NEXT_PUBLIC_API_BASE:-}
+        NEXT_PUBLIC_API_BASE: ""
         NEXT_PUBLIC_USE_MOCKS: "false"
         NEXT_PUBLIC_USE_AI02: "true"
+        NEXT_PUBLIC_SITE_URL: https://${DOMAIN:-cashflowguardai.click}
     restart: unless-stopped
+    environment:
+      BACKEND_INTERNAL_URL: http://api:8000
     expose:
       - "3000"
     depends_on:
@@ -72,14 +55,14 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
-      start_period: 30s
+      start_period: 20s
 
   proxy:
     image: caddy:2-alpine
     restart: unless-stopped
     environment:
-      DOMAIN: ${DOMAIN:?Set DOMAIN in .env.vps}
-      ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL in .env.vps}
+      DOMAIN: ${DOMAIN:-cashflowguardai.click}
+      ACME_EMAIL: ${ACME_EMAIL:-admin@cashflowguardai.click}
     ports:
       - "80:80"
       - "443:443"
@@ -95,7 +78,7 @@ services:
         condition: service_healthy
 
 volumes:
-  cashflow_vps_postgres_data:
+  cashflow_vps_sqlite_data:
   cashflow_vps_backups:
   cashflow_vps_caddy_data:
   cashflow_vps_caddy_config:

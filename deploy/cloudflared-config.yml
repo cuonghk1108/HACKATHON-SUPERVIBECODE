@@ -1,0 +1,32 @@
+# Cloudflare Tunnel Configuration for CashFlow Guard AI (cashflowguardai.click)
+# Prerequisites:
+#   1. Move DNS nameservers of cashflowguardai.click from Tenten.vn to Cloudflare (Free plan)
+#   2. Install cloudflared: winget install --id Cloudflare.cloudflared
+#   3. Run: cloudflared tunnel login
+#   4. Run: cloudflared tunnel create cashflowguardai
+#   5. Replace <TUNNEL_ID> and <CREDENTIALS_JSON_PATH> below
+#   6. Route DNS:
+#        cloudflared tunnel route dns cashflowguardai cashflowguardai.click
+#        cloudflared tunnel route dns cashflowguardai www.cashflowguardai.click
+#   7. Start tunnel:
+#        cloudflared tunnel --config CashFlowSync/deploy/cloudflared-config.yml run cashflowguardai
+
+tunnel: <TUNNEL_ID>
+credentials-file: <CREDENTIALS_JSON_PATH>
+
+ingress:
+  # Direct FastAPI routing for VietQR.vn Official Callback & API
+  - hostname: cashflowguardai.click
+    path: ^/(api|bank/api|vqr/api)/
+    service: http://127.0.0.1:8000
+  - hostname: www.cashflowguardai.click
+    path: ^/(api|bank/api|vqr/api)/
+    service: http://127.0.0.1:8000
+
+  # Next.js Frontend (User App + Super Admin Control Center)
+  - hostname: cashflowguardai.click
+    service: http://127.0.0.1:3000
+  - hostname: www.cashflowguardai.click
+    service: http://127.0.0.1:3000
+
+  - service: http_status:404

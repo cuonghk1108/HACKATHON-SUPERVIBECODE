@@ -2,12 +2,13 @@ __pycache__/
 *.py[cod]
 .venv/
 .pytest_cache/
-.python-version
 .env
 .env.*
 !.env.example
 node_modules/
 .next/
+*.tsbuildinfo
+dist/
 backend/data/
 *.sqlite3*
 uploads/
@@ -15,4 +16,3 @@ generated_pdfs/
 CLAUDE.md
 
 /AI02_3136.csv
-frontend/public/chat-ocr/

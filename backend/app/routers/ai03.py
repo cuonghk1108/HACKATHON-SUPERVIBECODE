@@ -19,67 +19,97 @@ def read_state(anchor):
         account = db.execute("SELECT balance_vnd FROM accounts WHERE id=1").fetchone()
         if account is None:
             raise HTTPException(409, "Chưa có số dư tài khoản.")
-        balance = account["balance_vnd"]
-        mode = db.execute("SELECT mode FROM ai03_schema WHERE version=1").fetchone()["mode"]
+        balance = account[0]
+        mode = db.execute("SELECT mode FROM ai03_schema WHERE version=1").fetchone()[0]
         items, stock_warnings = read_inventory(db, anchor)
         bills = [dict(row) for row in db.execute("SELECT * FROM bills ORDER BY bill_id")]
         schedule = [dict(row) for row in db.execute(
             "SELECT promise_id, bill_id, amount_vnd, due_date, status FROM promises "
             "ORDER BY due_date, promise_id")]
-        events = [dict(row) for row in db.execute(
-            "SELECT transaction_id, recorded_on, amount_vnd, bill_id FROM payment_events "
-            "WHERE result = 'recorded' ORDER BY recorded_on, transaction_id")]
-        requests = [dict(row) for row in db.execute(
-            "SELECT request_id, bill_id, amount_vnd, reference, status FROM payment_requests "
-            "ORDER BY created_at, request_id")]
+        existing_tables = {
+            row[0]
+            for row in db.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('payment_requests','payment_events')"
+            )
+        }
+        received_map = {}
+        ledger_rows = []
+        payment_requests = []
+        if "payment_events" in existing_tables:
+            for row in db.execute(
+                "SELECT invoice_id, COALESCE(SUM(amount_vnd), 0) AS total "
+                "FROM payment_events WHERE result = 'recorded' GROUP BY invoice_id"
+            ):
+                if row["invoice_id"]:
+                    received_map[row["invoice_id"]] = int(row["total"])
+            ledger_rows = [
+                dict(
+                    source_txn_id=row["transaction_id"],
+                    recorded_on=row["recorded_on"],
+                    direction="in",
+                    amount_vnd=row["amount_vnd"],
+                    invoice_id=row["invoice_id"],
+                )
+                for row in db.execute(
+                    "SELECT transaction_id, recorded_on, amount_vnd, invoice_id "
+                    "FROM payment_events WHERE result = 'recorded' ORDER BY created_at DESC"
+                )
+            ]
+        if "payment_requests" in existing_tables:
+            payment_requests = [
+                dict(
+                    request_id=row["request_id"],
+                    invoice_id=row["invoice_id"],
+                    amount_vnd=row["amount_vnd"],
+                    reference=row["reference"],
+                    status=row["status"],
+                )
+                for row in db.execute(
+                    "SELECT request_id, invoice_id, amount_vnd, reference, status "
+                    "FROM payment_requests ORDER BY created_at DESC"
+                )
+            ]
     finally:
         db.close()
     invoices, payables, promises, warnings = [], [], [], []
-    remaining, received = {}, {}
-    for event in events:
-        received[event["bill_id"]] = received.get(event["bill_id"], 0) + event["amount_vnd"]
+    remaining = {}
+    settled_budget = {}
     for row in bills:
         key, amount = row["bill_id"], row["amount_vnd"]
         paid = row["status"] == "paid"
         if row["direction"] == "receivable":
-            got = amount if paid else min(received.get(key, 0), amount)
-            remaining[key] = amount - got
+            rec = amount if paid else min(amount, received_map.get(key, 0))
+            remaining[key] = max(0, amount - rec)
+            settled_budget[key] = rec
             invoices.append(dict(invoice_id=key, customer_id=row["title"], total_vnd=amount,
-                                 received_vnd=got,
-                                 due_on=row["due_date"].isoformat() if row["due_date"] else ""))
+                                 received_vnd=rec, due_on=row["due_date"] or ""))
         else:
             if not paid and not row["due_date"]:
                 warnings.append(f"{key} chưa có hạn trả, chưa tính vào dự báo.")
             payables.append(dict(payable_id=key, description=row["title"], amount_vnd=amount,
-                                 due_on=row["due_date"].isoformat() if row["due_date"] else "",
-                                 status="paid" if paid else "open"))
+                                 due_on=row["due_date"] or "", status="paid" if paid else "open"))
     pending = []
     for row in schedule:
         key = row["bill_id"]
-        # QR money settles the earliest scheduled promises first so it is not forecast twice.
-        if row["status"] == "scheduled" and received.get(key):
-            take = min(received[key], row["amount_vnd"])
-            received[key] -= take
-            row = {**row, "amount_vnd": row["amount_vnd"] - take}
-            if not row["amount_vnd"]:
-                continue
         if row["status"] == "pending_review" and remaining.get(key):
             pending.append(row)
-        if row["status"] != "scheduled" or not row["due_date"] or not remaining.get(key):
+        if row["status"] != "scheduled" or not row["due_date"]:
             continue
-        amount = min(row["amount_vnd"], remaining[key])
+        settled_left = settled_budget.get(key, 0)
+        if settled_left >= row["amount_vnd"]:
+            settled_budget[key] = settled_left - row["amount_vnd"]
+            promises.append(dict(invoice_id=key, promise_id=row["promise_id"], amount_vnd=row["amount_vnd"],
+                                 expected_on=row["due_date"], status="completed", version=1, evidence=""))
+            continue
+        if not remaining.get(key):
+            continue
+        amount = min(row["amount_vnd"] - settled_left, remaining[key])
+        settled_budget[key] = 0
         remaining[key] -= amount
         promises.append(dict(invoice_id=key, promise_id=row["promise_id"], amount_vnd=amount,
-                             expected_on=row["due_date"].isoformat(), status="approved",
-                             version=1, evidence=""))
+                             expected_on=row["due_date"], status="approved", version=1, evidence=""))
     state = dict(pending_promises=pending, data_mode=mode, balance_vnd=balance, invoices=invoices, promises=promises, payables=payables,
-                warnings=warnings,
-                 ledger=[dict(source_txn_id=e["transaction_id"], recorded_on=e["recorded_on"].isoformat(),
-                              direction="in", amount_vnd=e["amount_vnd"], invoice_id=e["bill_id"])
-                         for e in events],
-                 payment_requests=[dict(request_id=r["request_id"], invoice_id=r["bill_id"],
-                                        amount_vnd=r["amount_vnd"], reference=r["reference"],
-                                        status=r["status"]) for r in requests])
+                warnings=warnings, ledger=ledger_rows, payment_requests=payment_requests)
     return state, items, stock_warnings
 
 
@@ -100,7 +130,7 @@ def calculate(as_of, promise_id, delay_days):
     state["warnings"].extend(warnings)
     advisory = None if state["warnings"] else build_decision_advisory(result, metrics)
     return dict(**state, as_of=anchor.isoformat(), baseline=base, **result,
-                inventory_source="postgresql", items=metrics, decision_advisory=advisory)
+                inventory_source="sqlite", items=metrics, decision_advisory=advisory)
 
 
 @router.get("/forecast/cashflow")

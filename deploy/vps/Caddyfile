@@ -5,8 +5,8 @@
 {$DOMAIN} {
 	encode zstd gzip
 
-	@api path /api /api/*
-	reverse_proxy @api api:8000
+	@backend path /api /api/* /bank/api/* /vqr/api/*
+	reverse_proxy @backend api:8000
 
 	reverse_proxy web:3000
 }
