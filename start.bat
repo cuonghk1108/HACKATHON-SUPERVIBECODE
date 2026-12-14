@@ -66,18 +66,18 @@ if errorlevel 1 (
     )
 )
 
-:: 4. Dong bo frontend\.env.local tu .env.example neu chua co
-if not exist "%APP_DIR%\frontend\.env.local" (
-    if exist "%APP_DIR%\frontend\.env.example" (
-        echo [INFO] Tao frontend\.env.local tu .env.example...
-        copy /Y "%APP_DIR%\frontend\.env.example" "%APP_DIR%\frontend\.env.local" >nul
+:: 4. Dong bo .env.local tu .env.example neu chua co
+if not exist "%APP_DIR%\.env.local" (
+    if exist "%APP_DIR%\.env.example" (
+        echo [INFO] Tao .env.local tu .env.example...
+        copy /Y "%APP_DIR%\.env.example" "%APP_DIR%\.env.local" >nul
     )
 )
 
 :: 5. Cai dat node_modules neu chua co
-if not exist "%APP_DIR%\frontend\node_modules" (
+if not exist "%APP_DIR%\node_modules" (
     echo [INFO] Dang cai dat thu vien frontend ^(npm ci^)...
-    pushd "%APP_DIR%\frontend"
+    pushd "%APP_DIR%"
     call npm ci
     if errorlevel 1 (
         popd
@@ -113,7 +113,7 @@ if not errorlevel 1 (
     echo [CANH BAO] Cong 3000 dang duoc su dung. Bo qua mo lai Frontend.
 ) else (
     echo [2/2] Dang khoi dong Frontend Next.js tai http://localhost:3000 ...
-    start "CashFlow Guard AI - Frontend (3000)" /D "%APP_DIR%\frontend" cmd /k "npm run dev"
+    start "CashFlow Guard AI - Frontend (3000)" /D "%APP_DIR%" cmd /k "npm run dev"
 )
 
 echo.

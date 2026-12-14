@@ -37,10 +37,10 @@ if [ ! -f "$APP_DIR/backend/.env" ]; then
 fi
 chmod 600 "$APP_DIR/backend/.env"
 
-if [ ! -f "$APP_DIR/frontend/.env.local" ]; then
-  cp "$APP_DIR/frontend/.env.example" "$APP_DIR/frontend/.env.local"
+if [ ! -f "$APP_DIR/.env.local" ]; then
+  cp "$APP_DIR/.env.example" "$APP_DIR/.env.local"
 fi
-chmod 600 "$APP_DIR/frontend/.env.local"
+chmod 600 "$APP_DIR/.env.local"
 
 if grep -q '^COOKIE_SECURE=' "$APP_DIR/backend/.env"; then
   sed -i 's/^COOKIE_SECURE=.*/COOKIE_SECURE=true/' "$APP_DIR/backend/.env"
@@ -55,7 +55,7 @@ python3 -m venv "$APP_DIR/.venv"
 "$APP_DIR/.venv/bin/pip" install -r "$APP_DIR/backend/requirements.txt"
 
 echo "=== [4/6] Building Next.js Frontend production bundle ==="
-cd "$APP_DIR/frontend"
+cd "$APP_DIR"
 "$NPM_BIN" ci --include=dev
 "$NPM_BIN" run build
 
@@ -86,11 +86,11 @@ After=network.target cashflow-backend.service
 
 [Service]
 Type=simple
-WorkingDirectory=$APP_DIR/frontend
+WorkingDirectory=$APP_DIR
 Environment=NODE_ENV=production
 Environment=PORT=3000
 Environment=BACKEND_INTERNAL_URL=http://127.0.0.1:8000
-ExecStart=$APP_DIR/frontend/node_modules/.bin/next start -H 127.0.0.1 -p 3000
+ExecStart=$APP_DIR/node_modules/.bin/next start -H 127.0.0.1 -p 3000
 Restart=always
 RestartSec=3
 

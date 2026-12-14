@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 "use strict";
 /**
- * Production CommonJS Entry Point for CashFlow Guard AI.
+ * Production CommonJS Entry Point for CashFlow Guard AI (Root Next.js + FastAPI).
  *
- * Binds `http.createServer(...).listen(...)` SYNCHRONOUSLY at module load so
- * Phusion Passenger (Plesk/DirectAdmin/cPanel) and LiteSpeed lsnode hook the socket
- * in <50ms without ever timing out with HTTP 500.
+ * Compatible with Phusion Passenger (Plesk/DirectAdmin/cPanel), LiteSpeed lsnode,
+ * Node.js v20-v25 Hosting Panels, PM2, systemd, and Docker.
+ * Binds `http.createServer(...).listen(...)` synchronously at load so Passenger never times out.
  */
 if (typeof PhusionPassenger !== "undefined") {
   PhusionPassenger.configure({ autoInstall: false });
@@ -19,7 +19,6 @@ const path = require("node:path");
 const { spawn, spawnSync } = require("node:child_process");
 
 const rootDir = __dirname;
-const frontendDir = path.join(rootDir, "frontend");
 const isWin = process.platform === "win32";
 const logFile = path.join(rootDir, "panel-boot.log");
 
@@ -100,22 +99,11 @@ function findPythonExecutable() {
   return null;
 }
 
-function findNextCli() {
-  const candidates = [
-    path.join(rootDir, "node_modules", "next", "dist", "bin", "next"),
-    path.join(frontendDir, "node_modules", "next", "dist", "bin", "next"),
-  ];
-  for (const p of candidates) {
-    if (fs.existsSync(p)) return p;
-  }
-  return null;
-}
-
 function runAsyncBuild(nextCli) {
   return new Promise((resolve, reject) => {
-    writeBootLog("INFO", "frontend/.next missing — running automatic Next.js production build...");
+    writeBootLog("INFO", ".next build missing — running automatic Next.js production build...");
     const p = spawn(process.execPath, [nextCli, "build"], {
-      cwd: frontendDir,
+      cwd: rootDir,
       stdio: "inherit",
       env: {
         ...process.env,
@@ -201,29 +189,27 @@ const readyPromise = (async () => {
     writeBootLog("INFO", `Booting CashFlow Guard AI on Node ${process.version} (port=${webPort})...`);
     ensureBackendBootstrapFiles();
 
-    const buildIdPath = path.join(frontendDir, ".next", "BUILD_ID");
+    const buildIdPath = path.join(rootDir, ".next", "BUILD_ID");
     if (!fs.existsSync(buildIdPath)) {
       bootState = "building";
-      const nextCli = findNextCli();
-      if (!nextCli) {
+      const nextCli = path.join(rootDir, "node_modules", "next", "dist", "bin", "next");
+      if (!fs.existsSync(nextCli)) {
         throw new Error("Next.js package not found in node_modules. Run `npm install` first.");
       }
       await runAsyncBuild(nextCli);
     }
 
     bootState = "preparing";
-    // Start FastAPI in background (do not block Next.js readiness)
     startBackendIfAvailable().catch((err) => writeBootLog("WARN", `Backend start skipped: ${err.message}`));
 
-    const nextPath = require.resolve("next", { paths: [rootDir, frontendDir] });
-    const next = require(nextPath);
-    const app = next({ dev: false, dir: frontendDir });
+    const next = require("next");
+    const app = next({ dev: false, dir: rootDir });
     const handle = app.getRequestHandler();
     await app.prepare();
 
     nextHandler = handle;
     bootState = "ready";
-    writeBootLog("INFO", `Next.js ready (API -> ${backendInternalUrl}).`);
+    writeBootLog("INFO", `Next.js ready at root (API -> ${backendInternalUrl}).`);
   } catch (err) {
     bootError = err;
     bootState = "error";
@@ -231,7 +217,6 @@ const readyPromise = (async () => {
   }
 })();
 
-// Bind HTTP listener SYNCHRONOUSLY right away so Passenger/LiteSpeed never times out!
 const server = http.createServer(async (req, res) => {
   if (req.url === "/_panel_health") {
     res.statusCode = bootState === "error" ? 500 : 200;
@@ -240,7 +225,7 @@ const server = http.createServer(async (req, res) => {
       JSON.stringify({
         status: bootState,
         node: process.version,
-        has_next_build: fs.existsSync(path.join(frontendDir, ".next", "BUILD_ID")),
+        has_next_build: fs.existsSync(path.join(rootDir, ".next", "BUILD_ID")),
         error: bootError ? bootError.message : null,
       }),
     );
