@@ -65,9 +65,11 @@ export function getTelemetry() {
   const avg = _latencies.length ? _latencies.reduce((a, b) => a + b, 0) / _latencies.length : 0;
   const sorted = [..._latencies].sort((a, b) => a - b);
   const p95 = sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] : 0;
+  const uptimeSec = Math.max(1, Math.floor((Date.now() - _startedAtMs) / 1000));
   return {
-    uptime_seconds: Math.max(1, Math.floor((Date.now() - _startedAtMs) / 1000)),
+    uptime_seconds: uptimeSec,
     total_requests: _totalRequests,
+    requests_per_minute: Number(((_totalRequests / uptimeSec) * 60).toFixed(1)),
     error_count: _totalErrors,
     error_rate_pct: _totalRequests ? Number(((_totalErrors / _totalRequests) * 100).toFixed(2)) : 0,
     avg_latency_ms: Number(avg.toFixed(1)),
