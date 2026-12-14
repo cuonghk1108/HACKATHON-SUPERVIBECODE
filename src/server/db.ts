@@ -612,6 +612,52 @@ export function ensureAllTables(db: DatabaseSync): void {
       target_stock INTEGER NOT NULL,
       stock INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS import_batches (
+      file_hash TEXT PRIMARY KEY,
+      filename TEXT NOT NULL,
+      order_id TEXT NOT NULL,
+      customer_name TEXT NOT NULL,
+      total_vnd INTEGER NOT NULL,
+      row_count INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS orders (
+      order_id TEXT PRIMARY KEY,
+      customer_name TEXT NOT NULL,
+      status TEXT NOT NULL,
+      total_vnd INTEGER NOT NULL,
+      invoice_id TEXT,
+      file_hash TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS order_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      order_id TEXT NOT NULL,
+      sku TEXT NOT NULL,
+      product_name TEXT NOT NULL,
+      qty INTEGER NOT NULL,
+      unit_price_vnd INTEGER NOT NULL,
+      line_total_vnd INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS approved_inbound_docs (
+      doc_key TEXT PRIMARY KEY,
+      payable_id TEXT NOT NULL,
+      invoice_no TEXT,
+      supplier_name TEXT,
+      amount_vnd INTEGER NOT NULL,
+      due_on TEXT,
+      approved_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS stock_movements (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      sku TEXT NOT NULL,
+      direction TEXT NOT NULL CHECK (direction IN ('IN', 'OUT')),
+      quantity INTEGER NOT NULL CHECK (quantity > 0),
+      source_type TEXT NOT NULL,
+      source_id TEXT NOT NULL,
+      moved_on TEXT NOT NULL,
+      UNIQUE(source_type, source_id, sku)
+    );
   `);
 }
 
@@ -703,36 +749,65 @@ export function verifyAuditChain(db: DatabaseSync) {
   return { valid: true, checked_count: rows.length, broken_event_id: null };
 }
 
-export function seedDemoLedger(db: DatabaseSync): void {
+export function seedDemoLedger(db: DatabaseSync, preset: "demo" | "s01_start" | "live_empty" = "demo"): void {
   const nowIso = nowVnIso();
-  db.exec("DELETE FROM payment_events; DELETE FROM payment_requests; DELETE FROM promises; DELETE FROM bills; DELETE FROM products;");
-  db.prepare("INSERT OR REPLACE INTO accounts (id, balance_vnd, updated_at) VALUES (1, ?, ?)").run(35_000_000, nowIso);
+  db.exec(`
+    DELETE FROM payment_events;
+    DELETE FROM payment_requests;
+    DELETE FROM import_batches;
+    DELETE FROM order_items;
+    DELETE FROM orders;
+    DELETE FROM approved_inbound_docs;
+    DELETE FROM stock_movements;
+    DELETE FROM promises;
+    DELETE FROM bills;
+    DELETE FROM products;
+  `);
+
+  if (preset === "live_empty") {
+    db.prepare("INSERT OR REPLACE INTO accounts (id, balance_vnd, updated_at) VALUES (1, 0, ?)").run(nowIso);
+    db.prepare("INSERT OR REPLACE INTO platform_settings (key, value_json, updated_by, updated_at) VALUES ('data_mode', ?, 'system', ?)").run(
+      JSON.stringify("live"),
+      nowIso,
+    );
+    return;
+  }
+
+  db.prepare("INSERT OR REPLACE INTO accounts (id, balance_vnd, updated_at) VALUES (1, ?, ?)").run(30_000_000, nowIso);
+  db.prepare("INSERT OR REPLACE INTO platform_settings (key, value_json, updated_by, updated_at) VALUES ('data_mode', ?, 'system', ?)").run(
+    JSON.stringify("demo"),
+    nowIso,
+  );
 
   const insertBill = db.prepare(
     "INSERT INTO bills (bill_id, direction, counterparty, amount_vnd, due_date, status, created_at) VALUES (?, ?, ?, ?, ?, 'open', ?)",
   );
-  insertBill.run("INV-001", "receivable", "Cửa hàng Lan Chi", 45_000_000, "2026-12-12", nowIso);
-  insertBill.run("INV-002", "receivable", "Đại lý Minh Tùng", 30_000_000, "2026-12-15", nowIso);
-  insertBill.run("BILL-001", "payable", "NCC Vải Bông Việt", 50_000_000, "2026-12-13", nowIso);
-  insertBill.run("BILL-002", "payable", "Thuê kho & Điện nước", 25_000_000, "2026-12-16", nowIso);
+  insertBill.run("INV-001", "receivable", "Quán Cà Phê Mộc (Chị Lan)", 45_000_000, "2026-12-15", nowIso);
+  insertBill.run("PAY-001", "payable", "Công ty TNHH Nông Sản Tây Nguyên (IN-2026-01)", 60_000_000, "2026-12-12", nowIso);
 
   db.prepare(
     "INSERT INTO promises (promise_id, bill_id, amount_vnd, due_date, status, source_message, created_at) VALUES (?, ?, ?, ?, 'confirmed', ?, ?)",
-  ).run("P-01", "INV-001", 20_000_000, "2026-12-11", "Sáng 11/12 chị chuyển trước 20 triệu nhé", nowIso);
+  ).run("PROM-001", "INV-001", 20_000_000, "2026-12-11", "Thứ Sáu này chị Lan trả trước 20 triệu", nowIso);
   db.prepare(
-    "INSERT INTO promises (promise_id, bill_id, amount_vnd, due_date, status, source_message, created_at) VALUES (?, ?, ?, ?, 'confirmed', ?, ?)",
-  ).run("P-02", "INV-001", 25_000_000, "2026-12-14", "Phần còn lại 25 triệu chuyển ngày 14/12", nowIso);
+    "INSERT INTO promises (promise_id, bill_id, amount_vnd, due_date, status, source_message, created_at) VALUES (?, ?, ?, ?, 'pending_review', ?, ?)",
+  ).run("PROM-002", "INV-001", 25_000_000, null, "Phần còn lại 25 triệu tuần sau chị chuyển", nowIso);
 
   db.prepare(
     "INSERT INTO payment_requests (request_id, invoice_id, amount_vnd, reference, status, created_at) VALUES (?, ?, ?, ?, 'pending', ?)",
   ).run("PR-1", "INV-001", 20_000_000, "DEMO-QR-001", nowIso);
 
+  const cofStock = preset === "s01_start" ? 28 : 13;
   const insProd = db.prepare(
     "INSERT INTO products (sku, barcode, name, unit_cost_vnd, unit_price_vnd, safety_stock, target_stock, stock) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
   );
-  insProd.run("SKU-A01", "8936001000011", "Áo thun Cotton 240GSM Đỏ Đô", 120_000, 220_000, 20, 80, 15);
-  insProd.run("SKU-B02", "8936001000028", "Quần kaki Slimfit Trắng Kem", 185_000, 350_000, 15, 60, 42);
-  insProd.run("SKU-C03", "8936001000035", "Áo khoác Gió Doanh Nghiệp", 260_000, 490_000, 10, 40, 8);
+  insProd.run("COF001", "BC-COF001-204", "Cà phê Robusta rang mộc (Thùng 10kg)", 1_200_000, 1_200_000, 15, 30, cofStock);
+  insProd.run("MIL001", "BC-MIL001-412", "Sữa đặc chuyên pha chế (Thùng 48 lon)", 1_080_000, 1_080_000, 10, 40, 40);
+
+  if (preset === "demo") {
+    db.prepare(
+      "INSERT OR IGNORE INTO stock_movements (sku, direction, quantity, source_type, source_id, moved_on) VALUES ('COF001', 'OUT', 15, 'ORDER_FULFILL', 'ORD-001', '2026-12-10')",
+    ).run();
+  }
 }
 
 function seedInitialData(db: DatabaseSync): void {
@@ -760,7 +835,21 @@ function seedInitialData(db: DatabaseSync): void {
 
   const acc = db.prepare("SELECT id FROM accounts WHERE id = 1").get();
   if (!acc) {
-    seedDemoLedger(db);
+    seedDemoLedger(db, "demo");
+  } else {
+    // Ensure SME2 catalog SKUs exist in older DBs when not in live_empty mode
+    const modeRow = db.prepare("SELECT value_json FROM platform_settings WHERE key = 'data_mode'").get() as
+      | { value_json?: string }
+      | undefined;
+    const isLive = modeRow?.value_json === '"live"';
+    if (!isLive) {
+      db.prepare(
+        "INSERT OR IGNORE INTO products (sku, barcode, name, unit_cost_vnd, unit_price_vnd, safety_stock, target_stock, stock) VALUES ('COF001', 'BC-COF001-204', 'Cà phê Robusta rang mộc (Thùng 10kg)', 1200000, 1200000, 15, 30, 13)",
+      ).run();
+      db.prepare(
+        "INSERT OR IGNORE INTO products (sku, barcode, name, unit_cost_vnd, unit_price_vnd, safety_stock, target_stock, stock) VALUES ('MIL001', 'BC-MIL001-412', 'Sữa đặc chuyên pha chế (Thùng 48 lon)', 1080000, 1080000, 10, 40, 40)",
+      ).run();
+    }
   }
 
   // Bootstrap initial Super Admin if zero active SUPER_ADMIN exists
