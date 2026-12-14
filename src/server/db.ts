@@ -754,7 +754,9 @@ export function verifyAuditChain(db: DatabaseSync) {
   return { valid: true, checked_count: rows.length, broken_event_id: null };
 }
 
-export function seedDemoLedger(db: DatabaseSync, preset: "demo" | "s01_start" | "live_empty" = "demo"): void {
+export type DemoPreset = "demo" | "cash_only" | "watch" | "ok" | "s01_start" | "live_empty";
+
+export function seedDemoLedger(db: DatabaseSync, preset: DemoPreset = "demo"): void {
   const nowIso = nowVnIso();
   db.exec(`
     DELETE FROM payment_events;
@@ -778,7 +780,6 @@ export function seedDemoLedger(db: DatabaseSync, preset: "demo" | "s01_start" | 
     return;
   }
 
-  db.prepare("INSERT OR REPLACE INTO accounts (id, balance_vnd, updated_at) VALUES (1, ?, ?)").run(30_000_000, nowIso);
   db.prepare("INSERT OR REPLACE INTO platform_settings (key, value_json, updated_by, updated_at) VALUES ('data_mode', ?, 'system', ?)").run(
     JSON.stringify("demo"),
     nowIso,
@@ -787,26 +788,70 @@ export function seedDemoLedger(db: DatabaseSync, preset: "demo" | "s01_start" | 
   const insertBill = db.prepare(
     "INSERT INTO bills (bill_id, direction, counterparty, amount_vnd, due_date, status, created_at) VALUES (?, ?, ?, ?, ?, 'open', ?)",
   );
+  const insertPromise = db.prepare(
+    "INSERT INTO promises (promise_id, bill_id, amount_vnd, due_date, status, source_message, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  );
+  const insertPr = db.prepare(
+    "INSERT INTO payment_requests (request_id, invoice_id, amount_vnd, reference, status, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+  );
+  const insertProd = db.prepare(
+    "INSERT INTO products (sku, barcode, name, unit_cost_vnd, unit_price_vnd, safety_stock, target_stock, stock) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+  );
+
+  if (preset === "cash_only") {
+    // Case 2: Cash shortfall (-20tr baseline, -40tr What-if), Inventory SAFE
+    db.prepare("INSERT OR REPLACE INTO accounts (id, balance_vnd, updated_at) VALUES (1, ?, ?)").run(25_000_000, nowIso);
+    insertBill.run("INV-001", "receivable", "Quán Cà Phê Mộc (Chị Lan)", 45_000_000, "2026-12-15", nowIso);
+    insertBill.run("PAY-001", "payable", "Công ty TNHH Nông Sản Tây Nguyên (IN-2026-01)", 65_000_000, "2026-12-12", nowIso);
+    insertPromise.run("PROM-001", "INV-001", 20_000_000, "2026-12-11", "confirmed", "Thứ Sáu 11/12 chị Lan chuyển trước 20 triệu", nowIso);
+    insertPromise.run("PROM-002", "INV-001", 25_000_000, "2026-12-14", "confirmed", "Phần còn lại 25 triệu chị chuyển ngày 14/12", nowIso);
+    insertPr.run("PR-1", "INV-001", 20_000_000, "DEMO-QR-001", "pending", nowIso);
+    insertProd.run("COF001", "BC-COF001-204", "Cà phê Robusta rang mộc (Thùng 10kg)", 1_200_000, 1_200_000, 19, 25, 35);
+    insertProd.run("MIL001", "BC-MIL001-412", "Sữa đặc chuyên pha chế (Thùng 48 lon)", 1_080_000, 1_080_000, 10, 40, 42);
+    return;
+  }
+
+  if (preset === "watch") {
+    // Case 3: Cash healthy (+55tr baseline), Inventory BELOW ROP (COF001 = 11/19)
+    db.prepare("INSERT OR REPLACE INTO accounts (id, balance_vnd, updated_at) VALUES (1, ?, ?)").run(75_000_000, nowIso);
+    insertBill.run("INV-001", "receivable", "Quán Cà Phê Mộc (Chị Lan)", 45_000_000, "2026-12-15", nowIso);
+    insertBill.run("PAY-001", "payable", "Công ty TNHH Nông Sản Tây Nguyên (IN-2026-01)", 40_000_000, "2026-12-12", nowIso);
+    insertPromise.run("PROM-001", "INV-001", 20_000_000, "2026-12-11", "confirmed", "Sáng 11/12 chị chuyển đợt 1 20 triệu", nowIso);
+    insertPromise.run("PROM-002", "INV-001", 25_000_000, "2026-12-15", "confirmed", "Ngày 15/12 thanh toán đủ 25 triệu còn lại", nowIso);
+    insertPr.run("PR-1", "INV-001", 20_000_000, "DEMO-QR-001", "pending", nowIso);
+    insertProd.run("COF001", "BC-COF001-204", "Cà phê Robusta rang mộc (Thùng 10kg)", 1_200_000, 1_200_000, 19, 25, 11);
+    insertProd.run("MIL001", "BC-MIL001-412", "Sữa đặc chuyên pha chế (Thùng 48 lon)", 1_080_000, 1_080_000, 10, 40, 36);
+    return;
+  }
+
+  if (preset === "ok") {
+    // Case 4: Full SAFE (Cash healthy + QR reconciled + Inventory SAFE)
+    db.prepare("INSERT OR REPLACE INTO accounts (id, balance_vnd, updated_at) VALUES (1, ?, ?)").run(95_000_000, nowIso);
+    insertBill.run("INV-001", "receivable", "Quán Cà Phê Mộc (Chị Lan)", 45_000_000, "2026-12-15", nowIso);
+    insertBill.run("PAY-001", "payable", "Công ty TNHH Nông Sản Tây Nguyên (IN-2026-01)", 40_000_000, "2026-12-12", nowIso);
+    insertPromise.run("PROM-001", "INV-001", 25_000_000, "2026-12-14", "confirmed", "Đã nhận đợt 1 (20tr QR), phần còn lại 25tr chuyển ngày 14/12", nowIso);
+    insertPr.run("PR-1", "INV-001", 20_000_000, "DEMO-QR-001", "paid", nowIso);
+    db.prepare(
+      "INSERT INTO payment_events (transaction_id, reference, amount_vnd, result, invoice_id, recorded_on, created_at) VALUES ('TXN-DEMO-001', 'DEMO-QR-001', 20000000, 'recorded', 'INV-001', '2026-12-10', ?)",
+    ).run(nowIso);
+    insertProd.run("COF001", "BC-COF001-204", "Cà phê Robusta rang mộc (Thùng 10kg)", 1_200_000, 1_200_000, 19, 25, 32);
+    insertProd.run("MIL001", "BC-MIL001-412", "Sữa đặc chuyên pha chế (Thùng 48 lon)", 1_080_000, 1_080_000, 10, 40, 45);
+    return;
+  }
+
+  // Case 1 (`demo` - critical_cash_conflict) & Case 5 (`s01_start` - COF001 = 28 pre-fulfillment)
+  db.prepare("INSERT OR REPLACE INTO accounts (id, balance_vnd, updated_at) VALUES (1, ?, ?)").run(30_000_000, nowIso);
   insertBill.run("INV-001", "receivable", "Quán Cà Phê Mộc (Chị Lan)", 45_000_000, "2026-12-15", nowIso);
   insertBill.run("PAY-001", "payable", "Công ty TNHH Nông Sản Tây Nguyên (IN-2026-01)", 60_000_000, "2026-12-12", nowIso);
 
-  db.prepare(
-    "INSERT INTO promises (promise_id, bill_id, amount_vnd, due_date, status, source_message, created_at) VALUES (?, ?, ?, ?, 'confirmed', ?, ?)",
-  ).run("PROM-001", "INV-001", 20_000_000, "2026-12-11", "Thứ Sáu này chị Lan trả trước 20 triệu", nowIso);
-  db.prepare(
-    "INSERT INTO promises (promise_id, bill_id, amount_vnd, due_date, status, source_message, created_at) VALUES (?, ?, ?, ?, 'pending_review', ?, ?)",
-  ).run("PROM-002", "INV-001", 25_000_000, null, "Phần còn lại 25 triệu tuần sau chị chuyển", nowIso);
+  insertPromise.run("PROM-001", "INV-001", 20_000_000, "2026-12-11", "confirmed", "Thứ Sáu này chị Lan trả trước 20 triệu", nowIso);
+  insertPromise.run("PROM-002", "INV-001", 25_000_000, null, "pending_review", "Phần còn lại 25 triệu tuần sau chị chuyển", nowIso);
 
-  db.prepare(
-    "INSERT INTO payment_requests (request_id, invoice_id, amount_vnd, reference, status, created_at) VALUES (?, ?, ?, ?, 'pending', ?)",
-  ).run("PR-1", "INV-001", 20_000_000, "DEMO-QR-001", nowIso);
+  insertPr.run("PR-1", "INV-001", 20_000_000, "DEMO-QR-001", "pending", nowIso);
 
   const cofStock = preset === "s01_start" ? 28 : 13;
-  const insProd = db.prepare(
-    "INSERT INTO products (sku, barcode, name, unit_cost_vnd, unit_price_vnd, safety_stock, target_stock, stock) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-  );
-  insProd.run("COF001", "BC-COF001-204", "Cà phê Robusta rang mộc (Thùng 10kg)", 1_200_000, 1_200_000, 15, 30, cofStock);
-  insProd.run("MIL001", "BC-MIL001-412", "Sữa đặc chuyên pha chế (Thùng 48 lon)", 1_080_000, 1_080_000, 10, 40, 40);
+  insertProd.run("COF001", "BC-COF001-204", "Cà phê Robusta rang mộc (Thùng 10kg)", 1_200_000, 1_200_000, 19, 25, cofStock);
+  insertProd.run("MIL001", "BC-MIL001-412", "Sữa đặc chuyên pha chế (Thùng 48 lon)", 1_080_000, 1_080_000, 10, 40, 40);
 
   if (preset === "demo") {
     db.prepare(

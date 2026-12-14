@@ -29,6 +29,7 @@ type CashflowChartCardProps = {
   onToggleWhatIf: (enabled: boolean) => void;
   onChangeDelay: (days: number) => void;
   onChangePromise: (promiseId: string) => void;
+  onLoadDemoScenario?: () => Promise<void>;
 };
 
 function addDaysIso(iso: string, days: number): string {
@@ -121,6 +122,7 @@ export function CashflowChartCard({
   onToggleWhatIf,
   onChangeDelay,
   onChangePromise,
+  onLoadDemoScenario,
 }: CashflowChartCardProps) {
   const activePromise = eligiblePromises.find((p) => p.promise_id === selectedPromiseId) ?? eligiblePromises[0] ?? null;
   const shiftedDate = activePromise ? addDaysIso(activePromise.expected_on, delayDays) : null;
@@ -211,7 +213,7 @@ export function CashflowChartCard({
               </select>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Calendar className="h-3.5 w-3.5 text-[#667085]" />
               <span className="text-[#475467]">Dời thêm:</span>
               <input
@@ -226,6 +228,25 @@ export function CashflowChartCard({
               <span className="tabular-nums rounded-md border border-[#D0D5DD] bg-white px-2 py-0.5 font-bold text-[#101828]">
                 +{delayDays} ngày
               </span>
+              <div className="flex items-center gap-1">
+                {[1, 2, 3, 5].map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => {
+                      if (!whatIfActive) onToggleWhatIf(true);
+                      onChangeDelay(d);
+                    }}
+                    className={`rounded-md border px-1.5 py-0.5 text-[11px] font-semibold transition cursor-pointer ${
+                      whatIfActive && delayDays === d
+                        ? "border-[#D71920] bg-[#D71920] text-white"
+                        : "border-[#EAECF0] bg-white text-[#475467] hover:border-[#F8C9CC] hover:text-[#A90F16]"
+                    }`}
+                  >
+                    +{d}n
+                  </button>
+                ))}
+              </div>
               {shiftedDate && (
                 <span className="tabular-nums text-[11.5px] font-semibold text-[#DC2626]">
                   → {dm(shiftedDate)}
@@ -250,8 +271,17 @@ export function CashflowChartCard({
           )}
         </div>
       ) : (
-        <div className="mt-3 rounded-[12px] border border-[#EAECF0] bg-[#F9FAFB] px-3 py-2 text-[12px] text-[#667085]">
-          Hiện không còn lời hẹn tương lai đang mở để mô phỏng trả chậm.
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[#EAECF0] bg-[#F9FAFB] px-3 py-2 text-[12px] text-[#667085]">
+          <span>Hiện không còn lời hẹn tương lai đang mở để mô phỏng trả chậm.</span>
+          {onLoadDemoScenario && (
+            <button
+              type="button"
+              onClick={() => void onLoadDemoScenario()}
+              className="rounded-[8px] border border-[#F8C9CC] bg-white px-2.5 py-1 text-[11.5px] font-semibold text-[#A90F16] transition hover:bg-[#FFF5F5] cursor-pointer"
+            >
+              Nạp kịch bản Demo What-if
+            </button>
+          )}
         </div>
       )}
 

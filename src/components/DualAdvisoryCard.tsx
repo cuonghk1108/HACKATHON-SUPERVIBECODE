@@ -278,7 +278,7 @@ export function DualAdvisoryCard({
             {simMin ? vndShort(simMin.balance_vnd) : baseMin ? vndShort(baseMin.balance_vnd) : "—"}
           </p>
           <p className="tabular-nums text-[11px] text-[#475467]">
-            {whatIfActive && baseMin ? `Cơ sở: ${vndShort(baseMin.balance_vnd)}` : "Khi bật What-if: -30 tr"}
+            {whatIfActive && baseMin ? `Cơ sở: ${vndShort(baseMin.balance_vnd)}` : "Bật What-if để mô phỏng trễ hẹn"}
           </p>
         </div>
       </div>

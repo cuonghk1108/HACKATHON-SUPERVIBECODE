@@ -4,7 +4,7 @@
  */
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
-import { env, getDb, nowUtcIso, nowVnIso, randomHex, seedDemoLedger } from "./db";
+import { env, getDb, nowUtcIso, nowVnIso, randomHex, seedDemoLedger, type DemoPreset } from "./db";
 import {
   buildInvoicePdfBuffer,
   buildSampleInboundPdfBuffer,
@@ -99,18 +99,18 @@ export function computeCashflowSnapshot(asOf = "2026-12-10", delayedPromiseId?: 
   const priorityPromiseId = firstOpenPromise ? String(firstOpenPromise.promise_id) : null;
 
   const items = products.map((p) => {
+    const sku = String(p.sku);
     const stock = Number(p.stock);
-    const safety = Number(p.safety_stock);
+    const reorderPoint = Number(p.safety_stock);
     const target = Number(p.target_stock);
     const unitCost = Number(p.unit_cost_vnd);
-    const avgDaily = Math.max(1, Math.round(safety / 5));
+    const avgDaily = sku === "COF001" ? 5 : Math.max(1, Math.round(reorderPoint / 4));
     const leadDays = 3;
-    const reorderPoint = safety;
-    const orderQty = stock < safety ? Math.max(0, target - stock) : 0;
+    const orderQty = stock <= reorderPoint ? Math.max(0, target - stock) : 0;
     const costVnd = orderQty * unitCost;
     const daysOfSupply = Number((stock / avgDaily).toFixed(1));
     return {
-      sku: String(p.sku),
+      sku,
       stock,
       avg_daily: avgDaily,
       lead_days: leadDays,
@@ -119,8 +119,8 @@ export function computeCashflowSnapshot(asOf = "2026-12-10", delayedPromiseId?: 
       unit_cost: unitCost,
       cost_vnd: costVnd,
       days_of_supply: daysOfSupply,
-      stockout_date: stock < safety ? addDays(asOf, Math.max(1, Math.floor(daysOfSupply))) : null,
-      formula_explain: `Tồn ${stock} vs điểm đặt lại ${reorderPoint} (mục tiêu ${target}) → cần nhập ${orderQty} SP.`,
+      stockout_date: stock <= reorderPoint ? addDays(asOf, Math.max(1, Math.floor(daysOfSupply))) : null,
+      formula_explain: `Tồn ${stock} thùng vs điểm đặt lại ROP ${reorderPoint} (tốc độ ${avgDaily} thùng/ngày × ${leadDays} ngày giao + đệm an toàn, mục tiêu ${target}) → cần nhập ${orderQty} thùng.`,
       lead_history_known: true,
     };
   });
@@ -147,7 +147,7 @@ export function computeCashflowSnapshot(asOf = "2026-12-10", delayedPromiseId?: 
       ? "critical_cash_conflict"
       : scenarioCalc.minimum_vnd < 0
         ? "cash_only"
-        : afterFullVnd < 0 || scenarioCalc.minimum_vnd < 10_000_000
+        : totalRestockCost > 0 || afterFullVnd < 0
           ? "watch"
           : "ok";
 
@@ -1068,10 +1068,13 @@ export async function handleCashflowAndOpsRoute(req: Request, segments: string[]
 
   if (method === "POST" && pathStr === "/demo/reset") {
     const body = (await req.json().catch(() => ({}))) as { preset?: string };
-    const preset: "demo" | "s01_start" | "live_empty" =
-      body.preset === "s01_start" || body.preset === "live_empty" ? body.preset : "demo";
+    const allowed: DemoPreset[] = ["demo", "cash_only", "watch", "ok", "s01_start", "live_empty"];
+    const preset: DemoPreset = allowed.includes(body.preset as DemoPreset) ? (body.preset as DemoPreset) : "demo";
     seedDemoLedger(db, preset);
-    return jsonRes({ ok: true, preset, balance_vnd: preset === "live_empty" ? 0 : 30_000_000 });
+    const acc = (db.prepare("SELECT balance_vnd FROM accounts WHERE id = 1").get() as { balance_vnd: number } | undefined) || {
+      balance_vnd: 0,
+    };
+    return jsonRes({ ok: true, preset, balance_vnd: Number(acc.balance_vnd) });
   }
 
   return null;

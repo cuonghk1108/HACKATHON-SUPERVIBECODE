@@ -395,7 +395,9 @@ export const createPaymentRequest = (req: PaymentRequestCreate): Promise<Payment
 export const sendPaymentEvent = (ev: WebhookEvent): Promise<WebhookResult> =>
   USE_MOCKS ? mock.webhook(ev) : call("POST", "/payments/webhook", ev);
 
-export const resetDemo = (preset: "demo" | "s01_start" | "live_empty" = "demo"): Promise<{ ok: boolean; preset?: string }> =>
+export type DemoPreset = "demo" | "cash_only" | "watch" | "ok" | "s01_start" | "live_empty";
+
+export const resetDemo = (preset: DemoPreset = "demo"): Promise<{ ok: boolean; preset?: string }> =>
   USE_MOCKS ? (mock.reset() as Promise<{ ok: boolean }>) : call("POST", "/demo/reset", { preset });
 
 export const getInvoicePdfUrl = (invoiceId: string, download = false) =>

@@ -10,6 +10,7 @@ import {
   resetDemo,
   runScenario,
   type Cashflow,
+  type DemoPreset,
   type ForecastPoint,
   type StockView,
   type SystemHealth,
@@ -217,7 +218,7 @@ export function CashflowWorkspace({ initialStep = 4 }: { initialStep?: StepId })
     notify("info", `Đã chuyển mốc dự báo sang ${dmy(nextDate)}`, "KPI, tồn kho và dự báo 7 ngày đang đồng bộ lại từ Backend.");
   }
 
-  async function handleReset(preset: "demo" | "s01_start" | "live_empty") {
+  async function handleReset(preset: DemoPreset) {
     await resetDemo(preset);
     const nextDate = preset === "live_empty" ? new Date().toISOString().slice(0, 10) : "2026-12-10";
     setAsOf(nextDate);
@@ -494,6 +495,7 @@ export function CashflowWorkspace({ initialStep = 4 }: { initialStep?: StepId })
                   onToggleWhatIf={(enabled) => setWhatIfActive(enabled)}
                   onChangeDelay={setDelayDays}
                   onChangePromise={setSelectedPromiseId}
+                  onLoadDemoScenario={() => handleReset("demo")}
                 />
 
                 {/* Compact Receivable & Payable Ledger Snapshot */}

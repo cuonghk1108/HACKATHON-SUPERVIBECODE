@@ -14,7 +14,7 @@ import {
   RotateCcw,
   X,
 } from "lucide-react";
-import { getOperationsReportUrl, type SystemHealth } from "@/lib/api";
+import { getOperationsReportUrl, type DemoPreset, type SystemHealth } from "@/lib/api";
 import type { EnterpriseUser } from "@/lib/auth";
 import { dmy } from "@/lib/format";
 import { useToast } from "@/components/ui/ToastProvider";
@@ -22,7 +22,7 @@ import { useToast } from "@/components/ui/ToastProvider";
 type DemoControlBarProps = {
   asOf: string;
   onToggleDate: () => void;
-  onReset: (preset: "demo" | "s01_start" | "live_empty") => Promise<void>;
+  onReset: (preset: DemoPreset) => Promise<void>;
   health: SystemHealth | null;
   healthError: boolean;
   user: EnterpriseUser;
@@ -70,24 +70,39 @@ export function DemoControlBar({
     };
   }, [confirmOpen, resetting]);
 
-  async function handleConfirmReset(preset: "demo" | "s01_start" | "live_empty") {
+  async function handleConfirmReset(preset: DemoPreset) {
     setResetting(true);
     try {
       await onReset(preset);
       setConfirmOpen(false);
-      notify(
-        "success",
-        preset === "live_empty"
-          ? "Đã chuyển sang sổ dữ liệu thực tế trống (LIVE)"
-          : preset === "s01_start"
-            ? "Đã đặt lại kịch bản từ đầu S01–S07"
-            : "Đã đặt lại dữ liệu Demo chuẩn",
-        preset === "live_empty"
-          ? "Số dư và sổ công nợ đã làm sạch để bạn nhập dữ liệu doanh nghiệp thật."
-          : preset === "s01_start"
-            ? "Tồn kho COF001 đặt về 28 thùng để trình diễn xuất kho Barcode trực tiếp."
-            : "Toàn bộ số dư (30 triệu), công nợ, tồn kho và dự báo đã đồng bộ lại từ Backend.",
-      );
+      const titles: Record<DemoPreset, [string, string]> = {
+        demo: [
+          "Đã nạp Kịch bản 1: Rủi ro Kép Kho ↔ Tiền",
+          "Tiền 30tr, COF001 = 13/19 thùng (dưới ROP), đáy quỹ -10tr, bật What-if +3 ngày xuống -30tr.",
+        ],
+        cash_only: [
+          "Đã nạp Kịch bản 2: Thiếu hụt tiền mặt (Kho an toàn)",
+          "Tiền 25tr, phải trả 65tr hạn 12/12 (đáy quỹ -20tr, What-if -40tr), tồn kho COF001 = 35 thùng an toàn.",
+        ],
+        watch: [
+          "Đã nạp Kịch bản 3: Cần theo dõi nhập hàng (Tiền đủ, Kho thấp)",
+          "Tiền 75tr an toàn (+55tr đáy quỹ), nhưng COF001 chỉ còn 11/19 thùng dưới ROP cần đặt nhập sớm.",
+        ],
+        ok: [
+          "Đã nạp Kịch bản 4: An toàn toàn diện (Đã đối soát QR)",
+          "Tiền 95tr (+20tr đã thu QR vào sổ quỹ), kho COF001 = 32 thùng & dòng tiền 7 ngày dương toàn bộ.",
+        ],
+        s01_start: [
+          "Đã nạp Kịch bản 5: Quy trình từ đầu S01–S07",
+          "Tồn kho COF001 đặt về 28 thùng để chạy liền mạch Bước 1 (Excel) → Bước 2 (Barcode/PDF) → Bước 5 (QR).",
+        ],
+        live_empty: [
+          "Đã chuyển sang sổ thực tế trống (Chế độ LIVE)",
+          "Số dư và sổ công nợ đã làm sạch để bạn nhập dữ liệu doanh nghiệp thật.",
+        ],
+      };
+      const [t, d] = titles[preset];
+      notify("success", t, d);
     } catch (err) {
       notify("error", "Cập nhật chế độ dữ liệu thất bại", (err as Error).message);
     } finally {
@@ -216,7 +231,7 @@ export function DemoControlBar({
             }}
             className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-[#101828]/55 p-4 backdrop-blur-[2px]"
           >
-            <div className="my-auto max-h-[90vh] w-full max-w-md overflow-y-auto rounded-[18px] border border-[#EAECF0] bg-white p-6 shadow-[0_20px_44px_-8px_rgba(16,24,40,0.24)]">
+            <div className="my-auto max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[18px] border border-[#EAECF0] bg-white p-6 shadow-[0_20px_44px_-8px_rgba(16,24,40,0.24)]">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-[#FEF2F2] text-[#DC2626]">
@@ -224,10 +239,10 @@ export function DemoControlBar({
                   </div>
                   <div>
                     <h2 id="reset-dialog-title" className="text-[16px] font-bold text-[#101828]">
-                      Quản lý chế độ dữ liệu sổ cái
+                      Chọn kịch bản Demo &amp; Chế độ sổ cái
                     </h2>
                     <p className="text-[12.5px] text-[#667085]">
-                      Thao tác này cập nhật sổ dữ liệu trong SQLite và đồng bộ lại toàn bộ giao diện.
+                      Nạp trực tiếp dữ liệu SQLite thật để kiểm thử trọn bộ 6 trạng thái dòng tiền &amp; kho.
                     </p>
                   </div>
                 </div>
@@ -242,53 +257,124 @@ export function DemoControlBar({
                 </button>
               </div>
 
-              <div className="mt-4 space-y-2 rounded-[12px] border border-[#EAECF0] bg-[#F9FAFB] p-3.5 text-[12.5px] text-[#475467]">
-                <p className="font-semibold text-[#101828]">Dữ liệu mẫu chuẩn khi khôi phục:</p>
-                <ul className="list-disc space-y-1 pl-4">
-                  <li>
-                    Tiền mặt thực tế: <strong className="text-[#101828]">30.000.000 đ</strong>
-                  </li>
-                  <li>Hóa đơn INV-001 (45tr), Phải trả PAY-001 (60tr hạn 12/12)</li>
-                  <li>Lời hẹn PROM-001 (20tr ngày 11/12) &amp; PROM-002 (25tr chờ xác nhận)</li>
-                  <li>Xóa lịch sử QR, sổ quỹ và lô nhập Excel thử nghiệm cũ</li>
-                </ul>
-              </div>
-
-              <div className="mt-5 flex flex-col gap-2">
-                <button
-                  type="button"
-                  disabled={resetting}
-                  onClick={() => handleConfirmReset("live_empty")}
-                  className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-[10px] bg-[#16A34A] px-4 text-[13px] font-semibold text-white transition hover:bg-[#15803D] disabled:opacity-50 cursor-pointer"
-                >
-                  {resetting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Database className="h-4 w-4" />}
-                  Bắt đầu sổ thực tế trống (Chế độ LIVE)
-                </button>
+              <div className="mt-4 space-y-2">
                 <button
                   type="button"
                   disabled={resetting}
                   onClick={() => handleConfirmReset("demo")}
-                  className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-[10px] bg-[#D71920] px-4 text-[13px] font-semibold text-white transition hover:bg-[#BE151C] disabled:opacity-50 cursor-pointer"
+                  className="flex w-full items-start justify-between gap-3 rounded-[12px] border border-[#FECACA] bg-[#FEF2F2]/70 p-3 text-left transition hover:border-[#D71920] hover:bg-[#FEF2F2] disabled:opacity-50 cursor-pointer"
                 >
-                  {resetting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-                  Reset dữ liệu mẫu SME2 (COF001 = 13 thùng)
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-full bg-[#D71920] px-2 py-0.5 text-[10px] font-bold text-white">TH 1 · ĐỎ KHẨN</span>
+                      <span className="text-[13px] font-bold text-[#101828]">Xung đột Kép Kho ↔ Tiền (Chuẩn SME2)</span>
+                    </div>
+                    <p className="mt-1 text-[11.5px] text-[#475467]">
+                      Tiền 30tr · Phải trả 60tr (12/12) · Lời hẹn PROM-001 (20tr) &amp; PROM-002 (chờ chốt) · COF001 = 13/19 thùng · Đáy -10tr (What-if -30tr).
+                    </p>
+                  </div>
+                  {resetting ? <Loader2 className="mt-1 h-4 w-4 shrink-0 animate-spin text-[#D71920]" /> : <CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-[#D71920]" />}
                 </button>
+
+                <button
+                  type="button"
+                  disabled={resetting}
+                  onClick={() => handleConfirmReset("cash_only")}
+                  className="flex w-full items-start justify-between gap-3 rounded-[12px] border border-[#F8C9CC] bg-white p-3 text-left transition hover:border-[#D71920] hover:bg-[#FFF5F5]/60 disabled:opacity-50 cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-full bg-[#FEF2F2] px-2 py-0.5 text-[10px] font-bold text-[#DC2626]">TH 2 · THIẾU TIỀN</span>
+                      <span className="text-[13px] font-bold text-[#101828]">Thiếu hụt tiền mặt (Kho đủ an toàn)</span>
+                    </div>
+                    <p className="mt-1 text-[11.5px] text-[#475467]">
+                      Tiền 25tr · Phải trả 65tr · 2 lời hẹn đã chốt ngày (20tr &amp; 25tr) để thử What-if · Đáy -20tr (What-if -40tr) · Kho COF001 = 35/19 an toàn.
+                    </p>
+                  </div>
+                  <AlertTriangle className="mt-1 h-4 w-4 shrink-0 text-[#DC2626]" />
+                </button>
+
+                <button
+                  type="button"
+                  disabled={resetting}
+                  onClick={() => handleConfirmReset("watch")}
+                  className="flex w-full items-start justify-between gap-3 rounded-[12px] border border-[#FDE68A] bg-[#FFFBEB]/60 p-3 text-left transition hover:border-[#D97706] hover:bg-[#FFFBEB] disabled:opacity-50 cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-full bg-[#FEF3C7] px-2 py-0.5 text-[10px] font-bold text-[#B45309]">TH 3 · CẢNH BÁO KHO</span>
+                      <span className="text-[13px] font-bold text-[#101828]">Cần theo dõi nhập hàng (Tiền dồi dào)</span>
+                    </div>
+                    <p className="mt-1 text-[11.5px] text-[#475467]">
+                      Tiền 75tr · Dòng tiền 7 ngày dương (+55tr) · COF001 chỉ còn 11/19 thùng dưới ROP (đề xuất nhập 14 thùng).
+                    </p>
+                  </div>
+                  <AlertTriangle className="mt-1 h-4 w-4 shrink-0 text-[#D97706]" />
+                </button>
+
+                <button
+                  type="button"
+                  disabled={resetting}
+                  onClick={() => handleConfirmReset("ok")}
+                  className="flex w-full items-start justify-between gap-3 rounded-[12px] border border-[#BBF7D0] bg-[#F0FDF4]/60 p-3 text-left transition hover:border-[#16A34A] hover:bg-[#F0FDF4] disabled:opacity-50 cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-full bg-[#DCFCE7] px-2 py-0.5 text-[10px] font-bold text-[#15803D]">TH 4 · AN TOÀN</span>
+                      <span className="text-[13px] font-bold text-[#101828]">An toàn toàn diện &amp; Đã đối soát QR</span>
+                    </div>
+                    <p className="mt-1 text-[11.5px] text-[#475467]">
+                      Tiền 95tr (đã thu +20tr qua QR vào sổ quỹ) · Lời hẹn 25tr ngày 14/12 · Kho COF001 = 32/19 an toàn · Đáy quỹ +55tr.
+                    </p>
+                  </div>
+                  <CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-[#16A34A]" />
+                </button>
+
                 <button
                   type="button"
                   disabled={resetting}
                   onClick={() => handleConfirmReset("s01_start")}
-                  className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-[10px] border border-[#F8C9CC] bg-[#FFF5F5] px-4 text-[13px] font-semibold text-[#A90F16] transition hover:bg-[#FCE7E8] disabled:opacity-50 cursor-pointer"
+                  className="flex w-full items-start justify-between gap-3 rounded-[12px] border border-[#EAECF0] bg-[#F9FAFB] p-3 text-left transition hover:border-[#D71920]/40 hover:bg-[#FFF5F5]/40 disabled:opacity-50 cursor-pointer"
                 >
-                  {resetting ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
-                  Reset từ đầu S01–S07 (COF001 = 28 thùng)
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-full bg-[#F2F4F7] px-2 py-0.5 text-[10px] font-bold text-[#344054]">TH 5 · QUY TRÌNH S01–S07</span>
+                      <span className="text-[13px] font-bold text-[#101828]">Bắt đầu từ đầu (COF001 = 28 thùng)</span>
+                    </div>
+                    <p className="mt-1 text-[11.5px] text-[#475467]">
+                      Chưa nhập đơn Excel, chưa trừ kho ORD-001 — lý tưởng để chạy trọn bộ Bước 1 → Bước 5 trực tiếp.
+                    </p>
+                  </div>
+                  <RotateCcw className="mt-1 h-4 w-4 shrink-0 text-[#475467]" />
                 </button>
+
+                <button
+                  type="button"
+                  disabled={resetting}
+                  onClick={() => handleConfirmReset("live_empty")}
+                  className="flex w-full items-start justify-between gap-3 rounded-[12px] border border-[#D0D5DD] bg-white p-3 text-left transition hover:border-[#16A34A] hover:bg-[#F0FDF4]/40 disabled:opacity-50 cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-full bg-[#101828] px-2 py-0.5 text-[10px] font-bold text-white">TH 6 · LIVE</span>
+                      <span className="text-[13px] font-bold text-[#101828]">Sổ thực tế trống (Chế độ vận hành thật)</span>
+                    </div>
+                    <p className="mt-1 text-[11.5px] text-[#475467]">
+                      Làm sạch toàn bộ dữ liệu mẫu (số dư 0 đ) để nhập hóa đơn, công nợ và giao dịch doanh nghiệp thật.
+                    </p>
+                  </div>
+                  <Database className="mt-1 h-4 w-4 shrink-0 text-[#16A34A]" />
+                </button>
+              </div>
+
+              <div className="mt-4">
                 <button
                   type="button"
                   disabled={resetting}
                   onClick={() => setConfirmOpen(false)}
-                  className="mt-1 h-10 w-full rounded-[10px] border border-[#D0D5DD] bg-white px-4 text-[13px] font-medium text-[#475467] hover:bg-[#F9FAFB] cursor-pointer"
+                  className="h-10 w-full rounded-[10px] border border-[#D0D5DD] bg-white px-4 text-[13px] font-medium text-[#475467] hover:bg-[#F9FAFB] cursor-pointer"
                 >
-                  Hủy bỏ
+                  Đóng
                 </button>
               </div>
             </div>
