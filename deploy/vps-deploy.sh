@@ -9,13 +9,13 @@ set -euo pipefail
 APP_DIR="${APP_DIR:-/opt/cashflow-guard-ai}"
 DOMAIN="${DOMAIN:-cashflowguardai.click}"
 
-echo "=== [1/6] Installing system packages (Python 3, Node.js 22 LTS, Nginx, Certbot) ==="
+echo "=== [1/6] Installing system packages (Python 3, Node.js 25, Nginx, Certbot) ==="
 apt-get update -y
 apt-get install -y python3 python3-venv python3-pip nginx certbot python3-certbot-nginx curl openssl
 
-if ! command -v node >/dev/null 2>&1 || [ "$(node -v | sed 's/v//' | cut -d. -f1)" -lt 22 ]; then
-  echo "Installing Node.js 22 LTS..."
-  curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+if ! command -v node >/dev/null 2>&1 || [ "$(node -v | sed 's/v//' | cut -d. -f1)" -lt 25 ]; then
+  echo "Installing Node.js 25..."
+  curl -fsSL https://deb.nodesource.com/setup_25.x | bash -
   apt-get install -y nodejs
 fi
 
