@@ -1,31 +1,241 @@
-* { box-sizing: border-box; }
-body { margin: 0; font: 15px/1.5 system-ui, sans-serif; color: #1c2430; background: #f5f7fa; }
-main { max-width: 1040px; margin: 0 auto; padding: 24px 16px 64px; }
-.top { display: flex; gap: 20px; align-items: center; padding: 12px 24px; background: #fff; border-bottom: 1px solid #dde3ea; }
-.top nav { display: flex; gap: 16px; flex: 1; }
-a { color: #1d5fbf; }
-h1 { font-size: 22px; margin: 0 0 16px; }
-h2 { font-size: 17px; margin: 0 0 12px; }
-.card { background: #fff; border: 1px solid #dde3ea; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
-.row { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; }
-label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #4a5565; }
-input, select, textarea { font: inherit; padding: 6px 8px; border: 1px solid #b8c2cf; border-radius: 6px; background: #fff; }
-textarea { width: 100%; min-height: 80px; }
-button { font: inherit; padding: 7px 14px; border-radius: 6px; border: 1px solid #1d5fbf; background: #1d5fbf; color: #fff; cursor: pointer; }
-button.secondary { background: #fff; color: #1d5fbf; }
-button:disabled { opacity: .5; cursor: not-allowed; }
-button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid #1d5fbf; outline-offset: 2px; }
-.badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #e6ecf3; }
-.badge.warn { background: #fff1cc; color: #7a5200; }
-.badge.ok { background: #d9f2e1; color: #17643a; }
-.badge.err { background: #fde2e1; color: #a01d17; }
-.alert { padding: 10px 14px; border-radius: 6px; margin-bottom: 16px; }
-.alert.err { background: #fde2e1; color: #7d1712; border: 1px solid #f3b5b1; }
-.alert.warn { background: #fff6dc; color: #6b4a00; border: 1px solid #f0d58a; }
-.alert.ok { background: #e3f5e9; color: #17643a; border: 1px solid #b2e0c1; }
-blockquote { margin: 0 0 12px; padding: 8px 12px; border-left: 4px solid #1d5fbf; background: #f0f5fc; }
-.muted { color: #6a7685; font-size: 13px; }
-table { width: 100%; border-collapse: collapse; }
-th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #e6ebf0; font-size: 14px; }
-td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
-.qr { width: 64px; height: 64px; border: 3px solid #1c2430; border-radius: 4px; display: grid; place-items: center; text-align: center; font-size: 11px; line-height: 1.2; background: repeating-linear-gradient(45deg, #fff 0 6px, #eef1f5 6px 12px); }
+@import "tailwindcss";
+
+@theme {
+  /* Primary Brand Red Palette */
+  --color-primary-50: #FFF5F5;
+  --color-primary-100: #FCE7E8;
+  --color-primary-200: #F8C9CC;
+  --color-primary-300: #F19DA2;
+  --color-primary-400: #E86A72;
+  --color-primary-500: #D71920;
+  --color-primary-600: #BE151C;
+  --color-primary-700: #A90F16;
+  --color-primary-800: #850D13;
+  --color-primary-900: #650A0E;
+
+  /* Neutral Palette */
+  --color-white: #FFFFFF;
+  --color-neutral-25: #FCFCFD;
+  --color-neutral-50: #F9FAFB;
+  --color-neutral-100: #F2F4F7;
+  --color-neutral-200: #EAECF0;
+  --color-neutral-300: #D0D5DD;
+  --color-neutral-400: #98A2B3;
+  --color-neutral-500: #667085;
+  --color-neutral-600: #475467;
+  --color-neutral-700: #344054;
+  --color-neutral-800: #1D2939;
+  --color-neutral-900: #101828;
+
+  /* Semantic Palette */
+  --color-success: #16A34A;
+  --color-success-bg: #F0FDF4;
+  --color-warning: #D97706;
+  --color-warning-bg: #FFFBEB;
+  --color-danger: #DC2626;
+  --color-danger-bg: #FEF2F2;
+  --color-info: #2563EB;
+  --color-info-bg: #EFF6FF;
+
+  /* Convenience aliases */
+  --color-primary: #D71920;
+  --color-primary-deep: #A90F16;
+  --color-primary-light: #FFF5F5;
+  --color-bg: #F9FAFB;
+  --color-surface: #FFFFFF;
+  --color-ink: #101828;
+  --color-ink-secondary: #475467;
+  --color-border: #EAECF0;
+
+  --font-sans: var(--font-brand), "Be Vietnam Pro", "Inter", system-ui, -apple-system, sans-serif;
+}
+
+:root {
+  /* Primary Tokens */
+  --cfg-primary-50: #FFF5F5;
+  --cfg-primary-100: #FCE7E8;
+  --cfg-primary-200: #F8C9CC;
+  --cfg-primary-300: #F19DA2;
+  --cfg-primary-400: #E86A72;
+  --cfg-primary-500: #D71920;
+  --cfg-primary-600: #BE151C;
+  --cfg-primary-700: #A90F16;
+  --cfg-primary-800: #850D13;
+  --cfg-primary-900: #650A0E;
+
+  /* Neutral Tokens */
+  --cfg-white: #FFFFFF;
+  --cfg-neutral-25: #FCFCFD;
+  --cfg-neutral-50: #F9FAFB;
+  --cfg-neutral-100: #F2F4F7;
+  --cfg-neutral-200: #EAECF0;
+  --cfg-neutral-300: #D0D5DD;
+  --cfg-neutral-400: #98A2B3;
+  --cfg-neutral-500: #667085;
+  --cfg-neutral-600: #475467;
+  --cfg-neutral-700: #344054;
+  --cfg-neutral-800: #1D2939;
+  --cfg-neutral-900: #101828;
+
+  /* Semantic Tokens */
+  --cfg-success: #16A34A;
+  --cfg-success-bg: #F0FDF4;
+  --cfg-warning: #D97706;
+  --cfg-warning-bg: #FFFBEB;
+  --cfg-danger: #DC2626;
+  --cfg-danger-bg: #FEF2F2;
+  --cfg-info: #2563EB;
+  --cfg-info-bg: #EFF6FF;
+
+  /* Spacing scale (4px multiples) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-20: 80px;
+
+  /* Radii */
+  --radius-input: 10px;
+  --radius-button: 10px;
+  --radius-badge: 999px;
+  --radius-card-sm: 12px;
+  --radius-card: 16px;
+  --radius-card-lg: 20px;
+  --radius-modal: 18px;
+  --radius-dropdown: 12px;
+
+  /* Subtle Enterprise Shadows */
+  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.03);
+  --shadow-card-hover: 0 4px 12px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
+  --shadow-dropdown: 0 10px 24px -4px rgba(16, 24, 40, 0.1), 0 4px 8px -2px rgba(16, 24, 40, 0.05);
+  --shadow-modal: 0 20px 44px -8px rgba(16, 24, 40, 0.18), 0 8px 16px -4px rgba(16, 24, 40, 0.08);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--cfg-neutral-50);
+  color: var(--cfg-neutral-900);
+  font-family: var(--font-brand), "Be Vietnam Pro", "Inter", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Enterprise Card Surfaces (keeps .m3-card alias synchronized across existing panels) */
+.cfg-card,
+.m3-card {
+  background: var(--cfg-white);
+  border: 1px solid var(--cfg-neutral-200);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+}
+
+.cfg-card-sm {
+  background: var(--cfg-white);
+  border: 1px solid var(--cfg-neutral-200);
+  border-radius: var(--radius-card-sm);
+  box-shadow: var(--shadow-card);
+}
+
+.cfg-card-hover {
+  transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+}
+
+.cfg-card-hover:hover {
+  border-color: var(--cfg-neutral-300);
+  box-shadow: var(--shadow-card-hover);
+}
+
+.cfg-card-elevated,
+.m3-card-elevated {
+  background: var(--cfg-white);
+  border: 1px solid var(--cfg-neutral-200);
+  border-radius: var(--radius-modal);
+  box-shadow: var(--shadow-modal);
+}
+
+/* Subtle KPI highlight pulse in brand red tint when real backend data updates */
+@keyframes kpiPulse {
+  0% {
+    background-color: rgba(215, 25, 32, 0.08);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+.kpi-updated {
+  animation: kpiPulse 0.8s ease-out;
+}
+
+@keyframes scanLine {
+  0% {
+    transform: translateY(0%);
+  }
+  50% {
+    transform: translateY(100%);
+  }
+  100% {
+    transform: translateY(0%);
+  }
+}
+
+.scanner-beam {
+  animation: scanLine 2.4s ease-in-out infinite;
+}
+
+/* Focus visibility for WCAG 2.2 AA accessibility */
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+a:focus-visible,
+[role="button"]:focus-visible,
+[role="switch"]:focus-visible {
+  outline: 2px solid var(--cfg-primary-500);
+  outline-offset: 2px;
+}
+
+/* Respect prefers-reduced-motion */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Subtle custom scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #D0D5DD;
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #98A2B3;
+}

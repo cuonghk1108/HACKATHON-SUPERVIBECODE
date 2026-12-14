@@ -26,17 +26,63 @@ def read_state(anchor):
         schedule = [dict(row) for row in db.execute(
             "SELECT promise_id, bill_id, amount_vnd, due_date, status FROM promises "
             "ORDER BY due_date, promise_id")]
+        existing_tables = {
+            row[0]
+            for row in db.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('payment_requests','payment_events')"
+            )
+        }
+        received_map = {}
+        ledger_rows = []
+        payment_requests = []
+        if "payment_events" in existing_tables:
+            for row in db.execute(
+                "SELECT invoice_id, COALESCE(SUM(amount_vnd), 0) AS total "
+                "FROM payment_events WHERE result = 'recorded' GROUP BY invoice_id"
+            ):
+                if row["invoice_id"]:
+                    received_map[row["invoice_id"]] = int(row["total"])
+            ledger_rows = [
+                dict(
+                    source_txn_id=row["transaction_id"],
+                    recorded_on=row["recorded_on"],
+                    direction="in",
+                    amount_vnd=row["amount_vnd"],
+                    invoice_id=row["invoice_id"],
+                )
+                for row in db.execute(
+                    "SELECT transaction_id, recorded_on, amount_vnd, invoice_id "
+                    "FROM payment_events WHERE result = 'recorded' ORDER BY created_at DESC"
+                )
+            ]
+        if "payment_requests" in existing_tables:
+            payment_requests = [
+                dict(
+                    request_id=row["request_id"],
+                    invoice_id=row["invoice_id"],
+                    amount_vnd=row["amount_vnd"],
+                    reference=row["reference"],
+                    status=row["status"],
+                )
+                for row in db.execute(
+                    "SELECT request_id, invoice_id, amount_vnd, reference, status "
+                    "FROM payment_requests ORDER BY created_at DESC"
+                )
+            ]
     finally:
         db.close()
     invoices, payables, promises, warnings = [], [], [], []
     remaining = {}
+    settled_budget = {}
     for row in bills:
         key, amount = row["bill_id"], row["amount_vnd"]
         paid = row["status"] == "paid"
         if row["direction"] == "receivable":
-            remaining[key] = 0 if paid else amount
+            rec = amount if paid else min(amount, received_map.get(key, 0))
+            remaining[key] = max(0, amount - rec)
+            settled_budget[key] = rec
             invoices.append(dict(invoice_id=key, customer_id=row["title"], total_vnd=amount,
-                                 received_vnd=amount if paid else 0, due_on=row["due_date"] or ""))
+                                 received_vnd=rec, due_on=row["due_date"] or ""))
         else:
             if not paid and not row["due_date"]:
                 warnings.append(f"{key} chưa có hạn trả, chưa tính vào dự báo.")
@@ -47,14 +93,23 @@ def read_state(anchor):
         key = row["bill_id"]
         if row["status"] == "pending_review" and remaining.get(key):
             pending.append(row)
-        if row["status"] != "scheduled" or not row["due_date"] or not remaining.get(key):
+        if row["status"] != "scheduled" or not row["due_date"]:
             continue
-        amount = min(row["amount_vnd"], remaining[key])
+        settled_left = settled_budget.get(key, 0)
+        if settled_left >= row["amount_vnd"]:
+            settled_budget[key] = settled_left - row["amount_vnd"]
+            promises.append(dict(invoice_id=key, promise_id=row["promise_id"], amount_vnd=row["amount_vnd"],
+                                 expected_on=row["due_date"], status="completed", version=1, evidence=""))
+            continue
+        if not remaining.get(key):
+            continue
+        amount = min(row["amount_vnd"] - settled_left, remaining[key])
+        settled_budget[key] = 0
         remaining[key] -= amount
         promises.append(dict(invoice_id=key, promise_id=row["promise_id"], amount_vnd=amount,
                              expected_on=row["due_date"], status="approved", version=1, evidence=""))
     state = dict(pending_promises=pending, data_mode=mode, balance_vnd=balance, invoices=invoices, promises=promises, payables=payables,
-                warnings=warnings, ledger=[], payment_requests=[])
+                warnings=warnings, ledger=ledger_rows, payment_requests=payment_requests)
     return state, items, stock_warnings
 
 
