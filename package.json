@@ -2,7 +2,6 @@
   "name": "cashflow-guard-ai",
   "version": "2.0.0",
   "private": true,
-  "type": "module",
   "main": "server.js",
   "description": "CashFlow Guard AI — Enterprise Financial Intelligence Platform (Next.js + FastAPI)",
   "scripts": {
