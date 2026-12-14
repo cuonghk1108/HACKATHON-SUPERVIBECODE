@@ -1,6 +1,6 @@
 /**
  * Native Node.js v24/v25 Cashflow Forecast, Ledger, Payment Requests, Webhook,
- * Promises, Inventory & Health API Handlers (100% SQLite-backed, zero Python needed).
+ * Promises, Inventory & Health API Handlers (100% matching TypeScript contracts in src/lib/api.ts).
  */
 import { NextResponse } from "next/server";
 import { env, getDb, nowUtcIso, nowVnIso, randomHex, seedDemoLedger } from "./db";
@@ -15,9 +15,11 @@ function addDays(isoDate: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-export function computeCashflowSnapshot(asOf = "2026-12-10", delayedInvoiceId?: string | null, delayDays = 0) {
+export function computeCashflowSnapshot(asOf = "2026-12-10", delayedPromiseId?: string | null, delayDays = 0) {
   const db = getDb();
-  const acc = (db.prepare("SELECT balance_vnd FROM accounts WHERE id = 1").get() as { balance_vnd: number } | undefined) || { balance_vnd: 35_000_000 };
+  const acc = (db.prepare("SELECT balance_vnd FROM accounts WHERE id = 1").get() as { balance_vnd: number } | undefined) || {
+    balance_vnd: 35_000_000,
+  };
   const bills = db.prepare("SELECT * FROM bills ORDER BY due_date ASC").all() as Array<Record<string, unknown>>;
   const promises = db.prepare("SELECT * FROM promises ORDER BY due_date ASC").all() as Array<Record<string, unknown>>;
   const paymentRequests = db.prepare("SELECT * FROM payment_requests ORDER BY created_at DESC").all() as Array<Record<string, unknown>>;
@@ -36,7 +38,7 @@ export function computeCashflowSnapshot(asOf = "2026-12-10", delayedInvoiceId?: 
     .filter((b) => b.direction === "receivable")
     .map((b) => ({
       invoice_id: String(b.bill_id),
-      customer_name: String(b.counterparty),
+      customer_id: String(b.counterparty),
       total_vnd: Number(b.amount_vnd),
       received_vnd: receivedByInvoice.get(String(b.bill_id)) || 0,
       due_on: String(b.due_date),
@@ -46,115 +48,171 @@ export function computeCashflowSnapshot(asOf = "2026-12-10", delayedInvoiceId?: 
     .filter((b) => b.direction === "payable")
     .map((b) => ({
       payable_id: String(b.bill_id),
-      supplier_name: String(b.counterparty),
-      amount_vnd: Number(b.amount_vnd),
+      description: String(b.counterparty),
       due_on: String(b.due_date),
-      paid: b.status === "paid",
+      amount_vnd: Number(b.amount_vnd),
+      status: (b.status === "paid" ? "paid" : "open") as "open" | "paid",
     }));
 
-  const forecast: Array<{
-    date: string;
-    inflow_vnd: number;
-    outflow_vnd: number;
-    balance_vnd: number;
-    status: "ok" | "risk" | "shortfall";
-    items: Array<{ label: string; amount_vnd: number }>;
-  }> = [];
+  const buildForecast = (delayTargetId: string | null, dDays: number) => {
+    const pts: Array<{ date: string; balance_vnd: number }> = [];
+    let running = Number(acc.balance_vnd);
+    let minVal = running;
+    let minOn = asOf;
 
-  let running = Number(acc.balance_vnd);
-  let minimum = running;
-  let firstShortfall: string | null = null;
-  let peakShortfall = 0;
+    for (let i = 0; i < 8; i++) {
+      const day = addDays(asOf, i);
+      let inflow = 0;
+      let outflow = 0;
 
-  for (let i = 0; i < 8; i++) {
-    const day = addDays(asOf, i);
-    const items: Array<{ label: string; amount_vnd: number }> = [];
-    let inflow = 0;
-    let outflow = 0;
-
-    for (const p of promises) {
-      if (!p.due_date || p.status === "cancelled") continue;
-      const effDate = delayedInvoiceId && p.bill_id === delayedInvoiceId && delayDays > 0 ? addDays(String(p.due_date), delayDays) : String(p.due_date);
-      if (effDate === day) {
-        const amt = Number(p.amount_vnd);
-        inflow += amt;
-        items.push({ label: `Hẹn thu ${p.bill_id} (${p.promise_id})`, amount_vnd: amt });
+      for (const p of promises) {
+        if (!p.due_date || p.status === "cancelled") continue;
+        const matchDelay = delayTargetId && (p.promise_id === delayTargetId || p.bill_id === delayTargetId) && dDays > 0;
+        const effDate = matchDelay ? addDays(String(p.due_date), dDays) : String(p.due_date);
+        if (effDate === day) inflow += Number(p.amount_vnd);
       }
-    }
-
-    for (const pay of payables) {
-      if (!pay.paid && pay.due_on === day) {
-        outflow += pay.amount_vnd;
-        items.push({ label: `Chi ${pay.supplier_name}`, amount_vnd: -pay.amount_vnd });
+      for (const pay of payables) {
+        if (pay.status !== "paid" && pay.due_on === day) outflow += pay.amount_vnd;
       }
+
+      running = running + inflow - outflow;
+      if (running < minVal) {
+        minVal = running;
+        minOn = day;
+      }
+      pts.push({ date: day, balance_vnd: running });
     }
+    return { forecast: pts, minimum_vnd: minVal, minimum_on: minOn };
+  };
 
-    running = running + inflow - outflow;
-    if (running < minimum) minimum = running;
-    if (running < 0 && !firstShortfall) firstShortfall = day;
-    if (running < 0 && Math.abs(running) > peakShortfall) peakShortfall = Math.abs(running);
+  const baselineCalc = buildForecast(null, 0);
+  const scenarioCalc = delayedPromiseId && delayDays > 0 ? buildForecast(delayedPromiseId, delayDays) : baselineCalc;
+  const firstOpenPromise = promises.find((p) => p.due_date && p.status !== "cancelled");
+  const priorityPromiseId = firstOpenPromise ? String(firstOpenPromise.promise_id) : null;
 
-    const status = running < 0 ? "shortfall" : running < 10_000_000 ? "risk" : "ok";
-    forecast.push({ date: day, inflow_vnd: inflow, outflow_vnd: outflow, balance_vnd: running, status, items });
-  }
+  const items = products.map((p) => {
+    const stock = Number(p.stock);
+    const safety = Number(p.safety_stock);
+    const target = Number(p.target_stock);
+    const unitCost = Number(p.unit_cost_vnd);
+    const avgDaily = Math.max(1, Math.round(safety / 5));
+    const leadDays = 3;
+    const reorderPoint = safety;
+    const orderQty = stock < safety ? Math.max(0, target - stock) : 0;
+    const costVnd = orderQty * unitCost;
+    const daysOfSupply = Number((stock / avgDaily).toFixed(1));
+    return {
+      sku: String(p.sku),
+      stock,
+      avg_daily: avgDaily,
+      lead_days: leadDays,
+      reorder_point: reorderPoint,
+      order_qty: orderQty,
+      unit_cost: unitCost,
+      cost_vnd: costVnd,
+      days_of_supply: daysOfSupply,
+      stockout_date: stock < safety ? addDays(asOf, Math.max(1, Math.floor(daysOfSupply))) : null,
+      formula_explain: `Tồn ${stock} vs điểm đặt lại ${reorderPoint} (mục tiêu ${target}) → cần nhập ${orderQty} SP.`,
+      lead_history_known: true,
+    };
+  });
 
-  const lowStock = products
-    .filter((p) => Number(p.stock) < Number(p.safety_stock))
-    .map((p) => {
-      const need = Math.max(0, Number(p.target_stock) - Number(p.stock));
+  const restockOrders = items
+    .filter((it) => it.order_qty > 0)
+    .map((it) => {
+      const firstQty = Math.ceil(it.order_qty * 0.5);
       return {
-        sku: String(p.sku),
-        name: String(p.name),
-        stock: Number(p.stock),
-        safety_stock: Number(p.safety_stock),
-        target_stock: Number(p.target_stock),
-        restock_qty: need,
-        restock_cost_vnd: need * Number(p.unit_cost_vnd),
-        unit_cost_vnd: Number(p.unit_cost_vnd),
+        sku: it.sku,
+        first_qty: firstQty,
+        later_qty: Math.max(0, it.order_qty - firstQty),
+        first_cost_vnd: firstQty * (it.unit_cost || 0),
       };
     });
-  const totalRestockCost = lowStock.reduce((s, x) => s + x.restock_cost_vnd, 0);
+
+  const totalRestockCost = items.reduce((s, x) => s + (x.cost_vnd || 0), 0);
+  const firstBatchCost = restockOrders.reduce((s, x) => s + x.first_cost_vnd, 0);
+  const afterFullVnd = scenarioCalc.minimum_vnd - totalRestockCost;
+  const afterFirstVnd = scenarioCalc.minimum_vnd - firstBatchCost;
+  const fundingGapVnd = Math.max(0, -afterFullVnd);
+  const level: "critical_cash_conflict" | "cash_only" | "watch" | "ok" =
+    scenarioCalc.minimum_vnd < 0 && totalRestockCost > 0
+      ? "critical_cash_conflict"
+      : scenarioCalc.minimum_vnd < 0
+        ? "cash_only"
+        : afterFullVnd < 0 || scenarioCalc.minimum_vnd < 10_000_000
+          ? "watch"
+          : "ok";
+
+  const warnings: string[] = [];
+  if (scenarioCalc.minimum_vnd < 0) {
+    warnings.push(`Dự báo thiếu hụt tiền mặt vào ngày ${scenarioCalc.minimum_on} (${scenarioCalc.minimum_vnd.toLocaleString("vi-VN")} đ).`);
+  }
+  if (restockOrders.length > 0) {
+    warnings.push(`Có ${restockOrders.length} mã hàng dưới tồn kho an toàn (tổng chi phí nhập ${totalRestockCost.toLocaleString("vi-VN")} đ).`);
+  }
 
   return {
+    data_mode: env("CASHFLOW_INIT", "demo"),
+    inventory_source: "sqlite_products",
     as_of: asOf,
     balance_vnd: Number(acc.balance_vnd),
-    minimum_vnd: minimum,
-    first_shortfall: firstShortfall,
-    peak_shortfall_vnd: peakShortfall,
-    risk_threshold_vnd: 10_000_000,
-    forecast,
+    minimum_vnd: scenarioCalc.minimum_vnd,
+    minimum_on: scenarioCalc.minimum_on,
+    priority_promise_id: priorityPromiseId,
+    forecast: scenarioCalc.forecast,
+    baseline: {
+      forecast: baselineCalc.forecast,
+      minimum_vnd: baselineCalc.minimum_vnd,
+      minimum_on: baselineCalc.minimum_on,
+      priority_promise_id: priorityPromiseId,
+    },
     invoices,
     payables,
-    promises: promises.map((p) => ({
-      promise_id: String(p.promise_id),
-      invoice_id: String(p.bill_id),
-      amount_vnd: Number(p.amount_vnd),
-      expected_on: p.due_date ? String(p.due_date) : null,
-      version: 1,
-      status: p.status === "confirmed" ? "approved" : String(p.status),
-      evidence: String(p.source_message || ""),
+    promises: promises
+      .filter((p) => Boolean(p.due_date))
+      .map((p) => ({
+        promise_id: String(p.promise_id),
+        invoice_id: String(p.bill_id),
+        amount_vnd: Number(p.amount_vnd),
+        expected_on: String(p.due_date),
+        evidence: String(p.source_message || ""),
+        version: 1,
+        status: (p.status === "confirmed" ? "approved" : String(p.status)) as "draft" | "approved" | "superseded" | "completed",
+      })),
+    pending_promises: promises
+      .filter((p) => !p.due_date)
+      .map((p) => ({
+        promise_id: String(p.promise_id),
+        bill_id: String(p.bill_id),
+        amount_vnd: Number(p.amount_vnd),
+        due_date: null,
+        status: String(p.status || "pending_review"),
+      })),
+    payment_requests: paymentRequests.map((r) => ({
+      request_id: String(r.request_id),
+      invoice_id: String(r.invoice_id),
+      amount_vnd: Number(r.amount_vnd),
+      reference: String(r.reference),
+      status: String(r.status) as "pending" | "paid" | "needs_review",
     })),
-    payment_requests: paymentRequests,
-    ledger: paymentEvents.map((e) => ({
-      transaction_id: String(e.transaction_id),
-      reference: String(e.reference),
-      amount_vnd: Number(e.amount_vnd),
-      recorded_on: String(e.recorded_on),
-      invoice_id: e.invoice_id ? String(e.invoice_id) : "",
-      result: String(e.result),
-    })),
-    low_stock: lowStock,
-    total_restock_cost_vnd: totalRestockCost,
-    stock_funding_gap_vnd: Math.max(0, totalRestockCost - Math.max(0, minimum)),
+    ledger: paymentEvents
+      .filter((e) => e.result === "recorded")
+      .map((e) => ({
+        source_txn_id: String(e.transaction_id),
+        recorded_on: String(e.recorded_on),
+        direction: "in" as const,
+        amount_vnd: Number(e.amount_vnd),
+        invoice_id: e.invoice_id ? String(e.invoice_id) : null,
+      })),
+    items,
+    warnings,
     decision_advisory: {
-      headline: firstShortfall
-        ? `Cảnh báo thiếu hụt tiền mặt vào ngày ${firstShortfall}`
-        : "Dòng tiền 7 ngày tới trong ngưỡng an toàn",
-      recommended_action: firstShortfall
-        ? "Ưu tiên nhắc thu công nợ INV-001 qua VietQR trước kỳ thanh toán NCC."
-        : "Tiếp tục theo dõi đối soát VietQR và giữ đệm thanh khoản ≥ 10 triệu đồng.",
-      shortfall_vnd: peakShortfall,
-      restock_cost_vnd: totalRestockCost,
+      level,
+      after_full_vnd: afterFullVnd,
+      after_first_vnd: afterFirstVnd,
+      funding_gap_vnd: fundingGapVnd,
+      collect_first: invoices[0]?.invoice_id || null,
+      orders: restockOrders,
     },
   };
 }
@@ -165,14 +223,38 @@ export async function handleCashflowAndOpsRoute(req: Request, segments: string[]
   const db = getDb();
   const url = new URL(req.url);
 
-  if (method === "GET" && (pathStr === "/healthz" || pathStr === "/health")) {
+  if (method === "GET" && pathStr === "/healthz") {
+    return jsonRes({ status: "ok", service: "cashflow-guard-ai", engine: `node-sqlite-${process.version}` });
+  }
+
+  if (method === "GET" && pathStr === "/health") {
+    const acc = (db.prepare("SELECT balance_vnd FROM accounts WHERE id = 1").get() as { balance_vnd: number } | undefined) || {
+      balance_vnd: 0,
+    };
+    const provider = env("AI_PROVIDER", "gemini");
     return jsonRes({
       status: "ok",
-      service: "cashflow-guard-ai",
-      engine: `node-sqlite-${process.version}`,
-      ai_provider: env("AI_PROVIDER", "gemini"),
-      ai_mode: env("AI02_MODE", "local"),
-      zalo_configured: Boolean(env("ZALO_APP_ID")),
+      backend: {
+        connected: true,
+        service: "cashflow-guard-ai (node:sqlite)",
+      },
+      database: {
+        connected: true,
+        engine: `SQLite (Node ${process.version})`,
+        mode: env("CASHFLOW_INIT", "demo"),
+        balance_vnd: Number(acc.balance_vnd),
+      },
+      ai: {
+        ready: true,
+        mode: env("AI02_MODE", "local"),
+        provider,
+        model: provider === "gemini" ? env("GEMINI_MODEL", "gemini-3.8-flash") : env("OPENAI_MODEL", "gpt-4o-mini"),
+      },
+      zalo: {
+        configured: Boolean(env("ZALO_APP_ID")),
+        oa_connected: Boolean(env("ZALO_OA_ACCESS_TOKEN")),
+        app_id: env("ZALO_APP_ID") || null,
+      },
       server_time: nowUtcIso(),
     });
   }
@@ -182,16 +264,20 @@ export async function handleCashflowAndOpsRoute(req: Request, segments: string[]
   }
 
   if (method === "POST" && pathStr === "/cashflow/scenarios") {
-    const body = (await req.json().catch(() => ({}))) as { as_of?: string; invoice_id?: string; delay_days?: number };
-    const snap = computeCashflowSnapshot(body.as_of || "2026-12-10", body.invoice_id || null, Number(body.delay_days || 0));
+    const body = (await req.json().catch(() => ({}))) as { as_of?: string; promise_id?: string; invoice_id?: string; delay_days?: number };
+    const snap = computeCashflowSnapshot(
+      body.as_of || "2026-12-10",
+      body.promise_id || body.invoice_id || null,
+      Number(body.delay_days || 0),
+    );
     return jsonRes({
       forecast: snap.forecast,
-      low_stock: snap.low_stock,
-      total_restock_cost_vnd: snap.total_restock_cost_vnd,
-      stock_funding_gap_vnd: snap.stock_funding_gap_vnd,
+      items: snap.items,
+      warnings: snap.warnings,
+      decision_advisory: snap.decision_advisory,
       minimum_vnd: snap.minimum_vnd,
-      first_shortfall: snap.first_shortfall,
-      peak_shortfall_vnd: snap.peak_shortfall_vnd,
+      minimum_on: snap.minimum_on,
+      priority_promise_id: snap.priority_promise_id,
     });
   }
 
@@ -262,13 +348,14 @@ export async function handleCashflowAndOpsRoute(req: Request, segments: string[]
   }
 
   if (method === "POST" && pathStr === "/promises/sanitize") {
-    const body = (await req.json().catch(() => ({}))) as { text?: string };
-    const masked = String(body.text || "").replace(/\b0\d{9}\b/g, "[SĐT_ĐÃ_ẨN]");
-    return jsonRes({ masked_text: masked, replacements: [] });
+    const body = (await req.json().catch(() => ({}))) as { text?: string; message?: string };
+    const raw = String(body.text ?? body.message ?? "");
+    const masked = raw.replace(/\b0\d{9}\b/g, "[SĐT_ĐÃ_ẨN]");
+    return jsonRes({ sanitized_message: masked, masked_text: masked, pii_redacted: [] });
   }
 
   if (method === "POST" && pathStr === "/promises/extract") {
-    const body = (await req.json().catch(() => ({}))) as { message?: string; invoice_id?: string };
+    const body = (await req.json().catch(() => ({}))) as { message?: string };
     const msg = String(body.message || "");
     const amtMatch = msg.match(/(\d+(?:[.,]\d+)?)\s*(triệu|tr|k|nghìn|đ)/i);
     let amount = 20_000_000;
@@ -279,14 +366,17 @@ export async function handleCashflowAndOpsRoute(req: Request, segments: string[]
     }
     return jsonRes({
       ai_mode: "local",
-      masked_message: msg.replace(/\b0\d{9}\b/g, "[SĐT_ĐÃ_ẨN]"),
+      warnings: [],
+      sanitized_message: msg.replace(/\b0\d{9}\b/g, "[SĐT_ĐÃ_ẨN]"),
+      pii_redacted: [],
       promises: [
         {
-          invoice_id: body.invoice_id || "INV-001",
           amount_vnd: amount,
           expected_on: "2026-12-12",
           confidence: 0.91,
           evidence: msg.slice(0, 140),
+          needs_review: false,
+          status: "draft",
         },
       ],
       error: null,

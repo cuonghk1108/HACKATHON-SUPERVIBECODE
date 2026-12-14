@@ -50,8 +50,8 @@ export function DemoControlBar({
   const [exporting, setExporting] = useState(false);
 
   const isDay11 = asOf === "2026-12-11";
-  const backendOk = Boolean(health?.backend.connected) && !healthError;
-  const isDemoMode = health?.database.mode === "demo";
+  const backendOk = Boolean(health?.backend?.connected) && !healthError;
+  const isDemoMode = health?.database?.mode === "demo";
 
   async function handleConfirmReset(preset: "demo" | "s01_start" | "live_empty") {
     setResetting(true);
@@ -110,7 +110,7 @@ export function DemoControlBar({
         <span
           title={
             backendOk
-              ? `FastAPI · SQLite (${health?.database.mode}) · AI ${health?.ai.model}`
+              ? `API · SQLite (${health?.database?.mode || "demo"}) · AI ${health?.ai?.model || "local"}`
               : "Không thể kết nối Backend FastAPI"
           }
           className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold xl:inline-flex ${
