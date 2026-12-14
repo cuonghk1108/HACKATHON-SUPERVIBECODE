@@ -2,9 +2,9 @@
 import type { PIIPreview } from "./ai01";
 import * as mock from "../mocks/db.ts";
 
-/** AI02 can run independently while the ledger is still simulated. */
-export const USE_MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS !== "false";
-export const USE_AI02 = !USE_MOCKS || process.env.NEXT_PUBLIC_USE_AI02 === "true";
+/** Always default to live Backend API; only use mocks when NEXT_PUBLIC_USE_MOCKS is explicitly "true". */
+export const USE_MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS === "true";
+export const USE_AI02 = !USE_MOCKS || process.env.NEXT_PUBLIC_USE_AI02 !== "false";
 export const API_BASE = (process.env.NEXT_PUBLIC_API_BASE ?? "").replace(/\/$/, "");
 
 // --- AI01 schema ---
@@ -280,7 +280,7 @@ async function call<T>(method: "GET" | "POST" | "PATCH", path: string, body?: un
 
 export const getHealth = (): Promise<SystemHealth> => call("GET", "/health");
 
-type ExtractionContext = { invoice_id: string; remaining_vnd: number; sent_at: string };
+type ExtractionContext = { invoice_id: string; remaining_vnd: number; sent_at: string; auto_save?: boolean };
 export const extractPromises = (message: string, context?: ExtractionContext): Promise<ExtractResponse> =>
   USE_AI02 ? call("POST", "/promises/extract", { message, ...context }) : mock.extract(message);
 

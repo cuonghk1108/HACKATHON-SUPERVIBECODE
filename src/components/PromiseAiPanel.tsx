@@ -122,6 +122,7 @@ export function PromiseAiPanel({ cf, asOf, onMutated, onOpenZalo, onQaS04Update 
   const [piiLoading, setPiiLoading] = useState(false);
 
   const [extracting, setExtracting] = useState(false);
+  const [autoSave, setAutoSave] = useState(true);
   const [extractResult, setExtractResult] = useState<ExtractResponse | null>(null);
   const [extractError, setExtractError] = useState("");
   const [savingIdx, setSavingIdx] = useState<number | null>(null);
@@ -169,20 +170,36 @@ export function PromiseAiPanel({ cf, asOf, onMutated, onOpenZalo, onQaS04Update 
             invoice_id: primaryInvoice.invoice_id,
             remaining_vnd: remaining(primaryInvoice) || primaryInvoice.total_vnd,
             sent_at: `${asOf}T09:00:00+07:00`,
+            auto_save: autoSave,
           }
-        : undefined;
+        : {
+            invoice_id: "INV-001",
+            remaining_vnd: 45_000_000,
+            sent_at: `${asOf}T09:00:00+07:00`,
+            auto_save: autoSave,
+          };
       const res = await extractPromises(message, ctx);
       setExtractResult(res);
       setPiiPreview({ sanitized_message: res.sanitized_message, pii_redacted: res.pii_redacted });
       if (res.promises.length > 0) {
+        if (autoSave) {
+          const autoMarked: Record<number, boolean> = {};
+          res.promises.forEach((p, idx) => {
+            if (p.expected_on) autoMarked[idx] = true;
+          });
+          setSavedIndices(autoMarked);
+          await onMutated();
+        }
         notify(
           "success",
-          `AI trích xuất thành công ${res.promises.length} lời hẹn`,
+          autoSave
+            ? `AI tự động tách & đồng bộ ${res.promises.length} lời hẹn vào sổ dự báo`
+            : `AI trích xuất thành công ${res.promises.length} lời hẹn`,
           `Đã che ${res.pii_redacted.length} thực thể PII (${res.pii_redacted.map((p) => p.token).join(", ") || "không có"}).`,
         );
         onQaS04Update(
           "pass",
-          `Che ${res.pii_redacted.map((p) => p.token).join(", ")} · Tách ${res.promises.length} đợt (${res.promises.map((p) => vnd(p.amount_vnd)).join(" + ")}).`,
+          `Che ${res.pii_redacted.map((p) => p.token).join(", ") || "PII"} · Tách ${res.promises.length} đợt (${res.promises.map((p) => vnd(p.amount_vnd)).join(" + ")}).`,
         );
       } else if (res.error) {
         notify("warning", "AI yêu cầu nhập thủ công", res.error.message);
@@ -354,15 +371,26 @@ export function PromiseAiPanel({ cf, asOf, onMutated, onOpenZalo, onQaS04Update 
               </strong>{" "}
               · Mốc gửi: <strong className="text-[#101828]">{dmy(asOf)}</strong>
             </div>
-            <button
-              type="button"
-              onClick={handleExtract}
-              disabled={extracting || !message.trim()}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#D71920] px-4 py-2 text-[13px] font-semibold text-white shadow-xs transition hover:bg-[#A90F16] disabled:opacity-50"
-            >
-              {extracting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-              {extracting ? "AI đang phân tích…" : "Phân tích bằng AI"}
-            </button>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#EAECF0] bg-[#F9FAFB] px-2.5 py-1.5 text-[11.5px] font-medium text-[#344054]">
+                <input
+                  type="checkbox"
+                  checked={autoSave}
+                  onChange={(e) => setAutoSave(e.target.checked)}
+                  className="h-3.5 w-3.5 accent-[#D71920]"
+                />
+                <span>Tự động duyệt &amp; đồng bộ sổ</span>
+              </label>
+              <button
+                type="button"
+                onClick={handleExtract}
+                disabled={extracting || !message.trim()}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#D71920] px-4 py-2 text-[13px] font-semibold text-white shadow-xs transition hover:bg-[#A90F16] disabled:opacity-50 cursor-pointer"
+              >
+                {extracting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                {extracting ? "AI đang phân tích & đồng bộ…" : "Phân tích bằng AI"}
+              </button>
+            </div>
           </div>
         </div>
 

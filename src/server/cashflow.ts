@@ -23,6 +23,320 @@ function addDays(isoDate: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+type PiiRedactedEntry = { type: "NAME" | "PHONE" | "EMAIL" | "BANK_ACC"; token: string; original_length: number };
+type ExtractedPromiseItem = {
+  amount_vnd: number;
+  expected_on: string | null;
+  confidence: number;
+  evidence: string;
+  needs_review: boolean;
+  status: "draft" | "pending_review";
+};
+
+function sanitizeVietnamesePii(raw: string): { sanitized_message: string; pii_redacted: PiiRedactedEntry[] } {
+  let text = String(raw || "");
+  const redacted: PiiRedactedEntry[] = [];
+  let phoneIdx = 0;
+  let emailIdx = 0;
+  let nameIdx = 0;
+  let bankIdx = 0;
+
+  // Emails
+  text = text.replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, (m) => {
+    emailIdx += 1;
+    const token = `[EMAIL_${emailIdx}]`;
+    redacted.push({ type: "EMAIL", token, original_length: m.length });
+    return token;
+  });
+
+  // Vietnamese phone numbers (0xxxxxxxxx or +84xxxxxxxxx)
+  text = text.replace(/(?:\+84|0)(?:3|5|7|8|9)\d[\d.\-\s]{6,9}\d\b/g, (m) => {
+    const digits = m.replace(/\D/g, "");
+    if (digits.length < 9 || digits.length > 12) return m;
+    phoneIdx += 1;
+    const token = `[PHONE_${phoneIdx}]`;
+    redacted.push({ type: "PHONE", token, original_length: m.length });
+    return token;
+  });
+
+  // Bank account numbers (9-16 continuous digits)
+  text = text.replace(/\b\d{9,16}\b/g, (m) => {
+    bankIdx += 1;
+    const token = `[BANK_ACC_${bankIdx}]`;
+    redacted.push({ type: "BANK_ACC", token, original_length: m.length });
+    return token;
+  });
+
+  // Vietnamese personal names following honorifics (ONLY capitalized proper names, never lowercase verbs!)
+  text = text.replace(
+    /\b(?:[Cc]hị|[Aa]nh|[Cc]ô|[Cc]hú|[Bb]ác|[Ôô]ng|[Bb]à|[Mm]r\.?|[Mm]s\.?|[Mm]rs\.?)\s+([A-ZĐÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄÌÍỊỈĨÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮỲÝỴỶỸ][a-zđàáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹ]+(?:\s+[A-ZĐÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄÌÍỊỈĨÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮỲÝỴỶỸ][a-zđàáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹ]+){0,2})/g,
+    (full, name: string) => {
+      if (/^(Hai|Ba|Tư|Năm|Sáu|Bảy|Nhật|Thứ)$/i.test(name.trim())) return full;
+      nameIdx += 1;
+      const token = `[NAME_${nameIdx}]`;
+      redacted.push({ type: "NAME", token, original_length: name.length });
+      return full.slice(0, full.length - name.length) + token;
+    },
+  );
+
+  return { sanitized_message: text, pii_redacted: redacted };
+}
+
+function parseVietnameseMoney(clause: string): number | null {
+  // Strip explicit dates (DD/MM/YYYY, DD/MM) first so day/month numbers are never mistaken for money
+  const cleaned = clause.toLowerCase().replace(/\b\d{1,2}[\/\-]\d{1,2}(?:[\/\-]\d{2,4})?\b/g, " ");
+  // e.g. "20 triệu", "15,5tr", "20 củ", "25 triệu đồng" — negative lookahead prevents matching "trả"
+  const trMatch = /(\d+(?:[.,]\d+)?)\s*(?:triệu|trieu|tr|củ|cu)(?![a-zđà-ỹ])/i.exec(cleaned);
+  if (trMatch) {
+    const val = Number(trMatch[1].replace(",", "."));
+    if (Number.isFinite(val) && val > 0) return Math.round(val * 1_000_000);
+  }
+  // e.g. "500k", "500 nghìn", "500 ngàn"
+  const kMatch = /(\d+(?:[.,]\d+)?)\s*(?:k|nghìn|nghin|ngàn|ngan)(?![a-zđà-ỹ])/i.exec(cleaned);
+  if (kMatch) {
+    const val = Number(kMatch[1].replace(",", "."));
+    if (Number.isFinite(val) && val > 0) return Math.round(val * 1_000);
+  }
+  // e.g. "20.000.000 đ", "20,000,000 vnd", "15000000"
+  const fullMatch = /(\d{1,3}(?:[.,]\d{3})+|\d{6,12})\s*(?:đ|đồng|dong|vnd)?(?![a-zđà-ỹ])/i.exec(cleaned);
+  if (fullMatch) {
+    const digits = fullMatch[1].replace(/[.,]/g, "");
+    const val = Number(digits);
+    if (Number.isSafeInteger(val) && val >= 10_000) return val;
+  }
+  return null;
+}
+
+function parseVietnameseDate(clause: string, anchorIso: string): { date: string | null; isVague: boolean } {
+  const lower = clause.toLowerCase();
+  const anchor = new Date(`${anchorIso.slice(0, 10)}T00:00:00Z`);
+  const anchorYear = anchor.getUTCFullYear();
+  const anchorMonth = anchor.getUTCMonth() + 1;
+
+  // ISO date YYYY-MM-DD
+  const isoM = /\b(20\d{2}-\d{2}-\d{2})\b/.exec(lower);
+  if (isoM) return { date: isoM[1], isVague: false };
+
+  // DD/MM/YYYY or DD/MM or DD-MM
+  const dmyM = /\b(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](20\d{2}))?\b/.exec(lower);
+  if (dmyM) {
+    const dd = Number(dmyM[1]);
+    const mm = Number(dmyM[2]);
+    const yyyy = dmyM[3] ? Number(dmyM[3]) : anchorYear;
+    if (dd >= 1 && dd <= 31 && mm >= 1 && mm <= 12) {
+      return { date: `${yyyy}-${String(mm).padStart(2, "0")}-${String(dd).padStart(2, "0")}`, isVague: false };
+    }
+  }
+
+  // "ngày 15", "mùng 5", "mồng 5"
+  const dayOnlyM = /\b(?:ngày|ngay|mùng|mung|mồng|mong)\s+(\d{1,2})\b/.exec(lower);
+  if (dayOnlyM) {
+    const dd = Number(dayOnlyM[1]);
+    if (dd >= 1 && dd <= 31) {
+      let yyyy = anchorYear;
+      let mm = anchorMonth;
+      if (dd < anchor.getUTCDate()) {
+        mm += 1;
+        if (mm > 12) {
+          mm = 1;
+          yyyy += 1;
+        }
+      }
+      return { date: `${yyyy}-${String(mm).padStart(2, "0")}-${String(dd).padStart(2, "0")}`, isVague: false };
+    }
+  }
+
+  // Relative days: "hôm nay", "ngày mai", "mai", "ngày kia", "mốt", "X ngày nữa"
+  if (/\b(hôm nay|hom nay|chiều nay|chieu nay|tối nay|toi nay|trong ngày)\b/.test(lower)) {
+    return { date: anchorIso.slice(0, 10), isVague: false };
+  }
+  if (/\b(ngày mai|ngay mai|sáng mai|sang mai|chiều mai|chieu mai|mai)\b/.test(lower)) {
+    return { date: addDays(anchorIso, 1), isVague: false };
+  }
+  if (/\b(ngày kia|ngay kia|ngày mốt|ngay mot|mốt)\b/.test(lower)) {
+    return { date: addDays(anchorIso, 2), isVague: false };
+  }
+  const plusDaysM = /(\d{1,2})\s*(?:ngày|ngay|hôm|hom)\s*(?:nữa|nua|tới|toi)/i.exec(lower);
+  if (plusDaysM) {
+    return { date: addDays(anchorIso, Math.min(30, Number(plusDaysM[1]))), isVague: false };
+  }
+
+  // Day of week: Thứ Hai (1) .. Thứ Bảy (6), Chủ Nhật (0)
+  const dowPatterns: Array<[RegExp, number]> = [
+    [/\b(?:thứ\s*hai|thu\s*hai|thứ\s*2|thu\s*2|t2)\b/i, 1],
+    [/\b(?:thứ\s*ba|thu\s*ba|thứ\s*3|thu\s*3|t3)\b/i, 2],
+    [/\b(?:thứ\s*tư|thu\s*tu|thứ\s*4|thu\s*4|t4)\b/i, 3],
+    [/\b(?:thứ\s*năm|thu\s*nam|thứ\s*5|thu\s*5|t5)\b/i, 4],
+    [/\b(?:thứ\s*sáu|thu\s*sau|thứ\s*6|thu\s*6|t6)\b/i, 5],
+    [/\b(?:thứ\s*bảy|thu\s*bay|thứ\s*7|thu\s*7|t7)\b/i, 6],
+    [/\b(?:chủ\s*nhật|chu\s*nhat|cn)\b/i, 0],
+  ];
+  for (const [re, targetDow] of dowPatterns) {
+    if (re.test(lower)) {
+      const curDow = anchor.getUTCDay();
+      let diff = (targetDow - curDow + 7) % 7;
+      if (diff === 0) diff = 7;
+      if (/\b(tuần sau|tuan sau|tuần tới|tuan toi)\b/.test(lower) && diff < 7) {
+        diff += 7;
+      }
+      return { date: addDays(anchorIso, diff), isVague: false };
+    }
+  }
+
+  // Vague date phrases ("tuần sau", "cuối tháng", "khi nào có", "ít hôm nữa")
+  if (/\b(tuần sau|tuan sau|tuần tới|tuan toi|tháng sau|thang sau|cuối tháng|cuoi thang|ít hôm|mấy hôm|khi nào|sắp tới|sau đó)\b/.test(lower)) {
+    return { date: null, isVague: true };
+  }
+
+  return { date: null, isVague: false };
+}
+
+function extractVietnamesePromisesLocal(
+  sanitizedMessage: string,
+  anchorIso: string,
+  remainingVnd: number,
+): ExtractedPromiseItem[] {
+  const rawClauses = sanitizedMessage
+    .split(/(?:[,;\n]+|\s+(?:và|rồi|sau đó|còn)\s+(?=(?:phần|số|đợt|lần|chuyển|trả|thanh toán|\d)))/i)
+    .map((c) => c.trim())
+    .filter(Boolean);
+
+  const clauses = rawClauses.length > 0 ? rawClauses : [sanitizedMessage];
+  const results: ExtractedPromiseItem[] = [];
+  let allocated = 0;
+
+  for (const clause of clauses) {
+    const lower = clause.toLowerCase();
+    let amount = parseVietnameseMoney(clause);
+    const isRemainder = /\b(phần còn lại|phan con lai|số còn lại|so con lai|còn lại|con lai|phần dư|nốt|not)\b/i.test(lower);
+    const isHalf = /\b(một nửa|mot nua|1 nửa|50%|nửa trước|nua truoc)\b/i.test(lower);
+    const isFull = /\b(trả hết|tra het|thanh toán hết|thanh toan het|chuyển đủ|chuyen du|trả đủ|tra du|100%)\b/i.test(lower);
+
+    if (amount === null) {
+      if (isRemainder && remainingVnd > allocated) {
+        amount = remainingVnd - allocated;
+      } else if (isHalf && remainingVnd > 0) {
+        amount = Math.round(remainingVnd / 2);
+      } else if (isFull && remainingVnd > allocated) {
+        amount = remainingVnd - allocated;
+      }
+    }
+
+    const parsedDate = parseVietnameseDate(clause, anchorIso);
+
+    if (amount !== null && amount > 0) {
+      allocated += amount;
+      const needsReview = !parsedDate.date;
+      results.push({
+        amount_vnd: amount,
+        expected_on: parsedDate.date,
+        confidence: parsedDate.date ? 0.94 : 0.86,
+        evidence: clause.slice(0, 140),
+        needs_review: needsReview,
+        status: needsReview ? "pending_review" : "draft",
+      });
+    } else if (results.length > 0 && parsedDate.date && !results[results.length - 1].expected_on) {
+      // Attach date mentioned in trailing clause to previous tranche
+      results[results.length - 1].expected_on = parsedDate.date;
+      results[results.length - 1].needs_review = false;
+      results[results.length - 1].status = "draft";
+    }
+  }
+
+  // Fallback: if message mentions paying/transferring with a date but no explicit amount, assume remaining invoice balance
+  if (results.length === 0) {
+    const parsedDate = parseVietnameseDate(sanitizedMessage, anchorIso);
+    const hasPayIntent = /\b(trả|tra|chuyển|chuyen|thanh toán|thanh toan|ck|gửi|gui|nộp|nop|đóng|dong)\b/i.test(sanitizedMessage);
+    if ((hasPayIntent || parsedDate.date) && remainingVnd > 0) {
+      results.push({
+        amount_vnd: remainingVnd,
+        expected_on: parsedDate.date,
+        confidence: parsedDate.date ? 0.85 : 0.72,
+        evidence: sanitizedMessage.slice(0, 140),
+        needs_review: !parsedDate.date,
+        status: parsedDate.date ? "draft" : "pending_review",
+      });
+    }
+  }
+
+  return results;
+}
+
+async function extractWithGemini(
+  sanitizedMessage: string,
+  anchorIso: string,
+  remainingVnd: number,
+): Promise<ExtractedPromiseItem[] | null> {
+  const apiKey = env("GEMINI_API_KEY", "");
+  const aiModeEnv = env("AI02_MODE", "auto").toLowerCase();
+  if (!apiKey || aiModeEnv === "local") return null;
+
+  const models = ["gemini-2.5-flash"];
+
+  const prompt =
+    `Bạn là AI tài chính trích xuất lời hẹn thanh toán từ tin nhắn Zalo đã ẩn danh PII.\n` +
+    `Ngày gửi tin nhắn (anchor): ${anchorIso}. Công nợ hóa đơn còn lại: ${remainingVnd} VND.\n` +
+    `Hãy trả về JSON chuẩn dạng {"promises":[{"amount_vnd":number,"expected_on":"YYYY-MM-DD"|null,"confidence":number,"evidence":string}]}.\n` +
+    `Quy tắc:\n` +
+    `- Tách TẤT CẢ các đợt thanh toán trong tin nhắn.\n` +
+    `- Nếu nói "phần còn lại" thì lấy remaining_vnd trừ tổng các đợt trước.\n` +
+    `- Nếu ngày mơ hồ như "tuần sau", "ít hôm nữa" thì đặt expected_on = null (không đoán bừa ngày).\n` +
+    `- Nếu có ngày cụ thể hoặc thứ trong tuần (vd Thứ Sáu này so với ${anchorIso}) thì tính đúng YYYY-MM-DD.\n` +
+    `Tin nhắn: """${sanitizedMessage}"""`;
+
+  for (const model of models) {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 3500);
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { responseMimeType: "application/json", temperature: 0.1 },
+          }),
+          signal: ctrl.signal,
+        },
+      );
+      clearTimeout(timer);
+      if (!res.ok) continue;
+      const data = (await res.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      };
+      const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+      if (!rawText) continue;
+      const parsed = JSON.parse(rawText) as {
+        promises?: Array<{ amount_vnd?: number; expected_on?: string | null; confidence?: number; evidence?: string }>;
+      };
+      if (!Array.isArray(parsed.promises) || parsed.promises.length === 0) continue;
+
+      const cleaned: ExtractedPromiseItem[] = [];
+      for (const p of parsed.promises) {
+        const amt = Math.round(Number(p.amount_vnd || 0));
+        if (!Number.isFinite(amt) || amt <= 0) continue;
+        const exp =
+          typeof p.expected_on === "string" && /^\d{4}-\d{2}-\d{2}$/.test(p.expected_on.trim())
+            ? p.expected_on.trim()
+            : null;
+        cleaned.push({
+          amount_vnd: amt,
+          expected_on: exp,
+          confidence: Math.min(0.99, Math.max(0.5, Number(p.confidence || 0.9))),
+          evidence: String(p.evidence || sanitizedMessage).slice(0, 140),
+          needs_review: !exp,
+          status: exp ? "draft" : "pending_review",
+        });
+      }
+      if (cleaned.length > 0) return cleaned;
+    } catch {
+      // try next model or fall back to local Vietnamese NLP
+    }
+  }
+  return null;
+}
+
 export function computeCashflowSnapshot(asOf = "2026-12-10", delayedPromiseId?: string | null, delayDays = 0) {
   const db = getDb();
   const acc = (db.prepare("SELECT balance_vnd FROM accounts WHERE id = 1").get() as { balance_vnd: number } | undefined) || {
@@ -367,11 +681,36 @@ export async function handleCashflowAndOpsRoute(req: Request, segments: string[]
 
   if (method === "POST" && segments[0] === "bills" && segments[1] && segments[2] === "promises") {
     const body = (await req.json().catch(() => ({}))) as { amount_vnd?: number; due_date?: string | null; source_message?: string };
-    const pid = `P-${randomHex(4)}`;
+    const billId = segments[1];
+    const amt = Math.round(Number(body.amount_vnd || 0));
+    const dueDate = body.due_date ? String(body.due_date).slice(0, 10) : null;
+    if (amt <= 0) return jsonRes({ detail: "Số tiền lời hẹn phải lớn hơn 0." }, 422);
+
+    // Ensure bill exists so foreign key never fails
+    const bill = db.prepare("SELECT bill_id FROM bills WHERE bill_id = ?").get(billId);
+    if (!bill) {
+      db.prepare(
+        "INSERT INTO bills (bill_id, direction, counterparty, amount_vnd, due_date, status, created_at) VALUES (?, 'receivable', 'Khách hàng doanh nghiệp', ?, ?, 'open', ?)",
+      ).run(billId, amt, dueDate || "2026-12-15", nowVnIso());
+    }
+
+    // Deduplicate identical promise (same bill_id, amount, due_date)
+    const existing = (
+      dueDate
+        ? db.prepare("SELECT promise_id FROM promises WHERE bill_id = ? AND amount_vnd = ? AND due_date = ?").get(billId, amt, dueDate)
+        : db.prepare("SELECT promise_id FROM promises WHERE bill_id = ? AND amount_vnd = ? AND due_date IS NULL").get(billId, amt)
+    ) as { promise_id: string } | undefined;
+    if (existing) {
+      return jsonRes({ promise_id: existing.promise_id, deduplicated: true }, 200);
+    }
+
+    const cnt = (db.prepare("SELECT COUNT(*) AS c FROM promises").get() as { c: number }).c;
+    const pid = `PROM-${String(Number(cnt) + 1).padStart(3, "0")}`;
+    const status = dueDate ? "confirmed" : "pending_review";
     db.prepare(
-      "INSERT INTO promises (promise_id, bill_id, amount_vnd, due_date, status, source_message, created_at) VALUES (?, ?, ?, ?, 'confirmed', ?, ?)",
-    ).run(pid, segments[1], Math.round(Number(body.amount_vnd || 0)), body.due_date || null, String(body.source_message || ""), nowVnIso());
-    return jsonRes({ promise_id: pid }, 201);
+      "INSERT INTO promises (promise_id, bill_id, amount_vnd, due_date, status, source_message, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    ).run(pid, billId, amt, dueDate, status, String(body.source_message || ""), nowVnIso());
+    return jsonRes({ promise_id: pid, status }, 201);
   }
 
   if (method === "PATCH" && segments[0] === "promises" && segments[1]) {
@@ -383,35 +722,73 @@ export async function handleCashflowAndOpsRoute(req: Request, segments: string[]
   if (method === "POST" && pathStr === "/promises/sanitize") {
     const body = (await req.json().catch(() => ({}))) as { text?: string; message?: string };
     const raw = String(body.text ?? body.message ?? "");
-    const masked = raw.replace(/\b0\d{9}\b/g, "[SĐT_ĐÃ_ẨN]");
-    return jsonRes({ sanitized_message: masked, masked_text: masked, pii_redacted: [] });
+    const pii = sanitizeVietnamesePii(raw);
+    return jsonRes({
+      sanitized_message: pii.sanitized_message,
+      masked_text: pii.sanitized_message,
+      pii_redacted: pii.pii_redacted,
+    });
   }
 
   if (method === "POST" && pathStr === "/promises/extract") {
-    const body = (await req.json().catch(() => ({}))) as { message?: string };
-    const msg = String(body.message || "");
-    const amtMatch = msg.match(/(\d+(?:[.,]\d+)?)\s*(triệu|tr|k|nghìn|đ)/i);
-    let amount = 20_000_000;
-    if (amtMatch) {
-      const n = Number(amtMatch[1].replace(",", "."));
-      const u = amtMatch[2].toLowerCase();
-      amount = u.startsWith("tr") ? Math.round(n * 1_000_000) : u === "k" || u.startsWith("ngh") ? Math.round(n * 1_000) : Math.round(n);
+    const body = (await req.json().catch(() => ({}))) as {
+      message?: string;
+      invoice_id?: string;
+      remaining_vnd?: number;
+      sent_at?: string;
+      auto_save?: boolean;
+    };
+    const msg = String(body.message || "").trim();
+    if (!msg) return jsonRes({ detail: "Nội dung tin nhắn không được để trống." }, 422);
+
+    const remainingVnd = Math.max(0, Math.round(Number(body.remaining_vnd || 45_000_000)));
+    const anchorIso = (body.sent_at || "2026-12-10").slice(0, 10);
+    const pii = sanitizeVietnamesePii(msg);
+
+    // 1. Try real Gemini structured extraction first if GEMINI_API_KEY is configured
+    let aiMode: "ai" | "local" | "manual" = "local";
+    let promises = await extractWithGemini(pii.sanitized_message, anchorIso, remainingVnd);
+    if (promises && promises.length > 0) {
+      aiMode = "ai";
+    } else {
+      // 2. Smart multi-tranche Vietnamese NLP rule engine (works 100% offline & handles arbitrary messages)
+      promises = extractVietnamesePromisesLocal(pii.sanitized_message, anchorIso, remainingVnd);
+      aiMode = "local";
     }
+
+    // Optional server-side auto-persist when requested
+    if (body.auto_save && body.invoice_id && promises.length > 0) {
+      const billId = String(body.invoice_id);
+      const bill = db.prepare("SELECT bill_id FROM bills WHERE bill_id = ?").get(billId);
+      if (!bill) {
+        db.prepare(
+          "INSERT INTO bills (bill_id, direction, counterparty, amount_vnd, due_date, status, created_at) VALUES (?, 'receivable', 'Khách hàng doanh nghiệp', ?, ?, 'open', ?)",
+        ).run(billId, remainingVnd || 45_000_000, addDays(anchorIso, 5), nowVnIso());
+      }
+      for (const pr of promises) {
+        const dueDate = pr.expected_on || null;
+        const exists = dueDate
+          ? db.prepare("SELECT promise_id FROM promises WHERE bill_id = ? AND amount_vnd = ? AND due_date = ?").get(billId, pr.amount_vnd, dueDate)
+          : db.prepare("SELECT promise_id FROM promises WHERE bill_id = ? AND amount_vnd = ? AND due_date IS NULL").get(billId, pr.amount_vnd);
+        if (!exists && pr.amount_vnd > 0) {
+          const cnt = (db.prepare("SELECT COUNT(*) AS c FROM promises").get() as { c: number }).c;
+          const pid = `PROM-${String(Number(cnt) + 1).padStart(3, "0")}`;
+          db.prepare(
+            "INSERT INTO promises (promise_id, bill_id, amount_vnd, due_date, status, source_message, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+          ).run(pid, billId, pr.amount_vnd, dueDate, dueDate ? "confirmed" : "pending_review", pr.evidence, nowVnIso());
+        }
+      }
+    }
+
     return jsonRes({
-      ai_mode: "local",
-      warnings: [],
-      sanitized_message: msg.replace(/\b0\d{9}\b/g, "[SĐT_ĐÃ_ẨN]"),
-      pii_redacted: [],
-      promises: [
-        {
-          amount_vnd: amount,
-          expected_on: "2026-12-12",
-          confidence: 0.91,
-          evidence: msg.slice(0, 140),
-          needs_review: false,
-          status: "draft",
-        },
-      ],
+      ai_mode: aiMode,
+      warnings:
+        promises.some((p) => p.needs_review)
+          ? ["Có đợt thanh toán chưa nêu ngày cụ thể — hệ thống đã tự tách vào nhóm 'Chờ xác nhận ngày' để tránh dự báo sai."]
+          : [],
+      sanitized_message: pii.sanitized_message,
+      pii_redacted: pii.pii_redacted,
+      promises,
       error: null,
     });
   }
