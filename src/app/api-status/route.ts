@@ -1,55 +1,41 @@
-import fs from "node:fs";
-import path from "node:path";
 import { NextResponse } from "next/server";
+import { getDb } from "@/server/db";
+import { getPublicGoogleStatus, getPublicVietQrCallbackStatus } from "@/server/auth-vietqr";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 export async function GET() {
-  const backendBase = (process.env.BACKEND_INTERNAL_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
-  const statusFile = path.join(process.cwd(), "backend", "data", ".backend-setup-status.json");
-
-  let setupStatus: Record<string, unknown> | null = null;
   try {
-    if (fs.existsSync(statusFile)) {
-      setupStatus = JSON.parse(fs.readFileSync(statusFile, "utf8"));
-    }
-  } catch {
-    setupStatus = null;
-  }
-
-  let backendReachable = false;
-  let backendStatus: number | null = null;
-  let backendError: string | null = null;
-
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3000);
-    const res = await fetch(`${backendBase}/api/healthz`, {
-      cache: "no-store",
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-    backendStatus = res.status;
-    backendReachable = res.ok;
+    const db = getDb();
+    const userCount = (db.prepare("SELECT COUNT(*) AS c FROM users").get() as { c: number }).c;
+    const saCount = (db.prepare("SELECT COUNT(*) AS c FROM users WHERE role='super_admin' AND status='active'").get() as { c: number }).c;
+    const google = getPublicGoogleStatus();
+    const vietqr = getPublicVietQrCallbackStatus();
+    return NextResponse.json(
+      {
+        frontend: "ok",
+        engine: "node_sqlite_native",
+        node_version: process.version,
+        platform: process.platform,
+        backend_reachable: true,
+        users_count: Number(userCount),
+        superadmin_count: Number(saCount),
+        google_oauth_configured: google.configured,
+        vietqr_callback_configured: vietqr.callback_configured,
+      },
+      { status: 200, headers: { "Cache-Control": "no-store" } },
+    );
   } catch (err) {
-    backendError = err instanceof Error ? err.message : String(err);
+    return NextResponse.json(
+      {
+        frontend: "ok",
+        engine: "node_sqlite_native",
+        node_version: process.version,
+        backend_reachable: false,
+        error: err instanceof Error ? err.message : String(err),
+      },
+      { status: 500, headers: { "Cache-Control": "no-store" } },
+    );
   }
-
-  return NextResponse.json(
-    {
-      frontend: "ok",
-      node_version: process.version,
-      platform: process.platform,
-      backend_target: backendBase.includes("127.0.0.1") || backendBase.includes("localhost") ? "local:8000" : "external",
-      backend_reachable: backendReachable,
-      backend_http_status: backendStatus,
-      backend_error: backendError,
-      backend_setup: setupStatus,
-    },
-    {
-      status: backendReachable ? 200 : 503,
-      headers: { "Cache-Control": "no-store" },
-    },
-  );
 }
