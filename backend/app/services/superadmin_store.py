@@ -482,21 +482,85 @@ def bootstrap_initial_superadmin(
     return {"created": True, "user_id": user_id, "email": clean_email}
 
 
-def maybe_bootstrap_from_env() -> dict[str, Any] | None:
-    """Called safely on backend startup: bootstraps first Super Admin only if env vars are set and none exists."""
-    email = os.getenv("SUPERADMIN_BOOTSTRAP_EMAIL", "").strip()
-    password = os.getenv("SUPERADMIN_BOOTSTRAP_PASSWORD", "").strip()
-    full_name = os.getenv("SUPERADMIN_BOOTSTRAP_NAME", "Super Admin · CashFlow Guard AI").strip()
-    if not email or not password:
-        return None
-    with superadmin_db() as conn:
-        return bootstrap_initial_superadmin(
-            conn,
-            email=email,
-            password=password,
-            full_name=full_name or "Super Admin · CashFlow Guard AI",
-            actor_source="env_bootstrap",
+def bootstrap_demo_user(
+    conn: sqlite3.Connection,
+    *,
+    email: str,
+    password: str,
+    full_name: str = "Tài khoản Demo · CashFlow Guard AI",
+    actor_source: str = "server_bootstrap",
+) -> dict[str, Any]:
+    """Idempotently create an optional standard demo user (`role='user'`) when configured via env."""
+    ensure_superadmin_tables(conn)
+    clean_email = normalize_email(email)
+    if not clean_email or "@" not in clean_email:
+        raise ValueError("DEMO_USER_EMAIL không hợp lệ.")
+    if len(password) < 8:
+        raise ValueError("Mật khẩu tài khoản Demo tối thiểu 8 ký tự.")
+
+    existing = conn.execute("SELECT id, role FROM users WHERE LOWER(email) = ?", (clean_email,)).fetchone()
+    if existing is not None:
+        return {"created": False, "reason": "demo_user_already_exists", "user_id": existing["id"], "email": clean_email}
+
+    now_iso = now_utc_iso()
+    user_id = f"USR-DEMO-{uuid4().hex[:8].upper()}"
+    conn.execute(
+        """
+        INSERT INTO users
+            (id, email, email_verified, password_hash, full_name, avatar_url, role, status, created_at, updated_at, last_login_at)
+        VALUES (?, ?, 1, ?, ?, NULL, 'user', 'active', ?, ?, NULL)
+        """,
+        (user_id, clean_email, hash_password(password), full_name.strip(), now_iso, now_iso),
+    )
+    org = conn.execute("SELECT id FROM organizations ORDER BY created_at ASC LIMIT 1").fetchone()
+    if org is not None:
+        conn.execute(
+            "INSERT OR IGNORE INTO organization_members (org_id, user_id, org_role, joined_at) VALUES (?, ?, 'member', ?)",
+            (org["id"], user_id, now_iso),
         )
+    record_security_event(
+        conn,
+        user_id=user_id,
+        event_type="account_registered",
+        severity="info",
+        description=f"Khởi tạo tài khoản Demo (role=user) qua {actor_source}.",
+        metadata={"email": clean_email, "source": actor_source},
+    )
+    return {"created": True, "user_id": user_id, "email": clean_email}
+
+
+def maybe_bootstrap_from_env() -> dict[str, Any] | None:
+    """Called safely on backend startup: bootstraps initial Super Admin and optional Demo user from env vars."""
+    sa_email = os.getenv("SUPERADMIN_BOOTSTRAP_EMAIL", "").strip()
+    sa_password = os.getenv("SUPERADMIN_BOOTSTRAP_PASSWORD", "").strip()
+    sa_name = os.getenv("SUPERADMIN_BOOTSTRAP_NAME", "Super Admin · CashFlow Guard AI").strip()
+
+    demo_email = os.getenv("DEMO_USER_EMAIL", "").strip()
+    demo_password = os.getenv("DEMO_USER_PASSWORD", "").strip()
+    demo_name = os.getenv("DEMO_USER_NAME", "Tài khoản Demo · CashFlow Guard AI").strip()
+
+    if not ((sa_email and sa_password) or (demo_email and demo_password)):
+        return None
+
+    out: dict[str, Any] = {}
+    with superadmin_db() as conn:
+        if sa_email and sa_password:
+            out["super_admin"] = bootstrap_initial_superadmin(
+                conn,
+                email=sa_email,
+                password=sa_password,
+                full_name=sa_name or "Super Admin · CashFlow Guard AI",
+                actor_source="env_bootstrap",
+            )
+        if demo_email and demo_password:
+            out["demo_user"] = bootstrap_demo_user(
+                conn,
+                email=demo_email,
+                password=demo_password,
+                full_name=demo_name or "Tài khoản Demo · CashFlow Guard AI",
+                actor_source="env_bootstrap",
+            )
+    return out
 
 
 def create_admin_session(
