@@ -9,6 +9,7 @@ node_modules/
 .next/
 *.tsbuildinfo
 dist/
+panel-boot.log
 backend/data/
 *.sqlite3*
 uploads/

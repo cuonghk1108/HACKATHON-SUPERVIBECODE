@@ -3,15 +3,14 @@
 /**
  * Production CommonJS Entry Point for CashFlow Guard AI.
  *
- * Compatible with:
- * - cPanel / DirectAdmin / CloudLinux Phusion Passenger
- * - LiteSpeed / OpenLiteSpeed lsnode (Apache/LiteSpeed Node.js Hosting Panels)
- * - PM2, systemd, Docker, and standard Node.js v20–v25 VPS runtimes
- *
- * Runs Next.js in-process via `http.createServer(...).listen(port)` so Passenger/lsnode
- * can intercept the HTTP listener socket directly (preventing Apache/LiteSpeed HTTP 500),
- * while also supervising the FastAPI backend on 127.0.0.1:8000 when Python is available.
+ * Binds `http.createServer(...).listen(...)` SYNCHRONOUSLY at module load so
+ * Phusion Passenger (Plesk/DirectAdmin/cPanel) and LiteSpeed lsnode hook the socket
+ * in <50ms without ever timing out with HTTP 500.
  */
+if (typeof PhusionPassenger !== "undefined") {
+  PhusionPassenger.configure({ autoInstall: false });
+}
+
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const http = require("node:http");
@@ -22,8 +21,9 @@ const { spawn, spawnSync } = require("node:child_process");
 const rootDir = __dirname;
 const frontendDir = path.join(rootDir, "frontend");
 const isWin = process.platform === "win32";
+const logFile = path.join(rootDir, "panel-boot.log");
 
-const webPort = process.env.PORT || 3000;
+const webPort = typeof PhusionPassenger !== "undefined" ? "passenger" : process.env.PORT || 3000;
 const backendPort = String(process.env.BACKEND_PORT || "8000");
 const externalBackend = (process.env.BACKEND_INTERNAL_URL || "").trim();
 const backendInternalUrl = externalBackend || `http://127.0.0.1:${backendPort}`;
@@ -31,6 +31,17 @@ const backendInternalUrl = externalBackend || `http://127.0.0.1:${backendPort}`;
 process.env.NODE_ENV = process.env.NODE_ENV || "production";
 process.env.BACKEND_INTERNAL_URL = backendInternalUrl;
 process.env.NEXT_TELEMETRY_DISABLED = "1";
+
+function writeBootLog(level, msg) {
+  const line = `[${new Date().toISOString()}] [${level}] ${msg}\n`;
+  if (level === "ERROR") console.error(line.trim());
+  else console.log(line.trim());
+  try {
+    fs.appendFileSync(logFile, line);
+  } catch {
+    // ignore read-only fs
+  }
+}
 
 function ensureBackendBootstrapFiles() {
   try {
@@ -46,10 +57,10 @@ function ensureBackendBootstrapFiles() {
         .replace(/^VIETQR_CALLBACK_USERNAME=$/m, "VIETQR_CALLBACK_USERNAME=vqr_cb_cashflowguard")
         .replace(/^VIETQR_CALLBACK_PASSWORD=$/m, `VIETQR_CALLBACK_PASSWORD=${gen(20)}`);
       fs.writeFileSync(envPath, content, { mode: 0o600 });
-      console.log("[server] Initialized backend/.env from template.");
+      writeBootLog("INFO", "Initialized backend/.env from template.");
     }
   } catch (err) {
-    console.warn("[server] Skipped backend/.env auto-init:", err.message);
+    writeBootLog("WARN", `Skipped backend/.env auto-init: ${err.message}`);
   }
 }
 
@@ -83,15 +94,10 @@ function findPythonExecutable() {
       });
       if (chk.status === 0) return cmd;
     } catch {
-      // try next candidate
+      // continue
     }
   }
   return null;
-}
-
-function resolveNextModule() {
-  const nextPath = require.resolve("next", { paths: [rootDir, frontendDir] });
-  return require(nextPath);
 }
 
 function findNextCli() {
@@ -105,29 +111,27 @@ function findNextCli() {
   return null;
 }
 
-function ensureFrontendBuilt() {
-  const buildIdPath = path.join(frontendDir, ".next", "BUILD_ID");
-  if (fs.existsSync(buildIdPath)) return;
-  const nextCli = findNextCli();
-  if (!nextCli) {
-    throw new Error("Next.js CLI not found. Run `npm install && npm run build` first.");
-  }
-  console.log("[server] frontend/.next missing — running automatic production build...");
-  const res = spawnSync(process.execPath, [nextCli, "build"], {
-    cwd: frontendDir,
-    stdio: "inherit",
-    env: {
-      ...process.env,
-      NEXT_PUBLIC_API_BASE: process.env.NEXT_PUBLIC_API_BASE ?? "",
-      NEXT_PUBLIC_USE_MOCKS: "false",
-      NEXT_PUBLIC_USE_AI02: "true",
-      NEXT_PUBLIC_SITE_URL: process.env.NEXT_PUBLIC_SITE_URL || "https://cashflowguardai.click",
-      NEXT_TELEMETRY_DISABLED: "1",
-    },
+function runAsyncBuild(nextCli) {
+  return new Promise((resolve, reject) => {
+    writeBootLog("INFO", "frontend/.next missing — running automatic Next.js production build...");
+    const p = spawn(process.execPath, [nextCli, "build"], {
+      cwd: frontendDir,
+      stdio: "inherit",
+      env: {
+        ...process.env,
+        NEXT_PUBLIC_API_BASE: process.env.NEXT_PUBLIC_API_BASE ?? "",
+        NEXT_PUBLIC_USE_MOCKS: "false",
+        NEXT_PUBLIC_USE_AI02: "true",
+        NEXT_PUBLIC_SITE_URL: process.env.NEXT_PUBLIC_SITE_URL || "https://cashflowguardai.click",
+        NEXT_TELEMETRY_DISABLED: "1",
+      },
+    });
+    p.on("error", reject);
+    p.on("exit", (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`Next.js build exited with code ${code}`));
+    });
   });
-  if (res.status !== 0) {
-    throw new Error(`Automatic Next.js build failed with exit code ${res.status}`);
-  }
 }
 
 let backendProc = null;
@@ -136,17 +140,18 @@ async function startBackendIfAvailable() {
   if (externalBackend) return;
   const up = await isPortListening(backendPort);
   if (up) {
-    console.log(`[server] Reusing already-running FastAPI backend on 127.0.0.1:${backendPort}.`);
+    writeBootLog("INFO", `Reusing already-running FastAPI backend on 127.0.0.1:${backendPort}.`);
     return;
   }
   const pyExe = findPythonExecutable();
   if (!pyExe) {
-    console.warn(
-      "[server] FastAPI Python runtime not found locally. UI will still serve; set BACKEND_INTERNAL_URL or install backend/requirements.txt for API routes.",
+    writeBootLog(
+      "WARN",
+      "FastAPI Python runtime not found locally. UI will serve; install backend/requirements.txt or set BACKEND_INTERNAL_URL for API routes.",
     );
     return;
   }
-  console.log(`[server] Starting FastAPI backend on 127.0.0.1:${backendPort} (${pyExe})...`);
+  writeBootLog("INFO", `Starting FastAPI backend on 127.0.0.1:${backendPort} (${pyExe})...`);
   backendProc = spawn(
     pyExe,
     ["-m", "uvicorn", "backend.app.main:app", "--host", "127.0.0.1", "--port", backendPort],
@@ -162,7 +167,7 @@ async function startBackendIfAvailable() {
     },
   );
   backendProc.on("exit", (code) => {
-    console.warn(`[server] FastAPI backend exited with code ${code}`);
+    writeBootLog("WARN", `FastAPI backend exited with code ${code}`);
     backendProc = null;
   });
 }
@@ -187,44 +192,95 @@ process.on("SIGINT", () => {
   process.exit(0);
 });
 
-async function bootstrap() {
-  ensureBackendBootstrapFiles();
-  ensureFrontendBuilt();
-  await startBackendIfAvailable();
+let nextHandler = null;
+let bootError = null;
+let bootState = "initializing";
 
-  const next = resolveNextModule();
-  const app = next({
-    dev: false,
-    dir: frontendDir,
-  });
-  const handle = app.getRequestHandler();
+const readyPromise = (async () => {
+  try {
+    writeBootLog("INFO", `Booting CashFlow Guard AI on Node ${process.version} (port=${webPort})...`);
+    ensureBackendBootstrapFiles();
 
-  await app.prepare();
-
-  const server = http.createServer((req, res) => {
-    Promise.resolve(handle(req, res)).catch((err) => {
-      console.error("[server] Request error:", err);
-      if (!res.headersSent) {
-        res.statusCode = 500;
-        res.setHeader("Content-Type", "text/plain; charset=utf-8");
-        res.end("Internal Server Error");
+    const buildIdPath = path.join(frontendDir, ".next", "BUILD_ID");
+    if (!fs.existsSync(buildIdPath)) {
+      bootState = "building";
+      const nextCli = findNextCli();
+      if (!nextCli) {
+        throw new Error("Next.js package not found in node_modules. Run `npm install` first.");
       }
-    });
-  });
+      await runAsyncBuild(nextCli);
+    }
 
-  // Single-argument listen(port) is required for Phusion Passenger & LiteSpeed lsnode socket hooking
-  server.listen(webPort, () => {
-    console.log(
-      `[server] CashFlow Guard AI listening on port ${webPort} (Node ${process.version}, API -> ${backendInternalUrl})`,
+    bootState = "preparing";
+    // Start FastAPI in background (do not block Next.js readiness)
+    startBackendIfAvailable().catch((err) => writeBootLog("WARN", `Backend start skipped: ${err.message}`));
+
+    const nextPath = require.resolve("next", { paths: [rootDir, frontendDir] });
+    const next = require(nextPath);
+    const app = next({ dev: false, dir: frontendDir });
+    const handle = app.getRequestHandler();
+    await app.prepare();
+
+    nextHandler = handle;
+    bootState = "ready";
+    writeBootLog("INFO", `Next.js ready (API -> ${backendInternalUrl}).`);
+  } catch (err) {
+    bootError = err;
+    bootState = "error";
+    writeBootLog("ERROR", `Bootstrap failed: ${err && err.stack ? err.stack : String(err)}`);
+  }
+})();
+
+// Bind HTTP listener SYNCHRONOUSLY right away so Passenger/LiteSpeed never times out!
+const server = http.createServer(async (req, res) => {
+  if (req.url === "/_panel_health") {
+    res.statusCode = bootState === "error" ? 500 : 200;
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.end(
+      JSON.stringify({
+        status: bootState,
+        node: process.version,
+        has_next_build: fs.existsSync(path.join(frontendDir, ".next", "BUILD_ID")),
+        error: bootError ? bootError.message : null,
+      }),
     );
-  });
+    return;
+  }
 
-  return server;
-}
+  if (!nextHandler && !bootError) {
+    if (bootState === "building") {
+      res.statusCode = 503;
+      res.setHeader("Retry-After", "8");
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.end(
+        "<!doctype html><html><body style='font-family:sans-serif;padding:40px;text-align:center'><h2>CashFlow Guard AI đang hoàn tất build lần đầu...</h2><p>Vui lòng tải lại trang sau 10 giây.</p><script>setTimeout(()=>location.reload(),8000)</script></body></html>",
+      );
+      return;
+    }
+    await readyPromise;
+  }
 
-const serverPromise = bootstrap().catch((err) => {
-  console.error("[server] Fatal startup error:", err);
-  process.exit(1);
+  if (bootError || !nextHandler) {
+    res.statusCode = 500;
+    res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    res.end(`CashFlow Guard AI startup error: ${bootError ? bootError.message : "Handler unavailable"}`);
+    return;
+  }
+
+  try {
+    await nextHandler(req, res);
+  } catch (err) {
+    writeBootLog("ERROR", `Request error on ${req.url}: ${err && err.stack ? err.stack : String(err)}`);
+    if (!res.headersSent) {
+      res.statusCode = 500;
+      res.setHeader("Content-Type", "text/plain; charset=utf-8");
+      res.end("Internal Server Error");
+    }
+  }
 });
 
-module.exports = serverPromise;
+server.listen(webPort, () => {
+  writeBootLog("INFO", `HTTP server listening on ${webPort}`);
+});
+
+module.exports = server;
