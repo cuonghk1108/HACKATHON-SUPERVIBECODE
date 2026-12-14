@@ -80,18 +80,23 @@ function isPortListening(port, host = "127.0.0.1") {
 }
 
 function findPythonExecutable() {
+  const pyDepsDir = path.join(rootDir, "backend", ".pydeps");
+  const extraPyPath = fs.existsSync(pyDepsDir)
+    ? [pyDepsDir, process.env.PYTHONPATH || ""].filter(Boolean).join(path.delimiter)
+    : process.env.PYTHONPATH || "";
   const candidates = isWin
     ? [path.join(rootDir, ".venv", "Scripts", "python.exe"), "python"]
-    : [path.join(rootDir, ".venv", "bin", "python"), "python3", "python"];
+    : [path.join(rootDir, ".venv", "bin", "python"), "python3", "python3.12", "python3.11", "python"];
 
   for (const cmd of candidates) {
     if (cmd.includes(path.sep) && !fs.existsSync(cmd)) continue;
     try {
       const chk = spawnSync(cmd, ["-c", "import fastapi, uvicorn"], {
         cwd: rootDir,
+        env: { ...process.env, PYTHONPATH: extraPyPath },
         stdio: "ignore",
       });
-      if (chk.status === 0) return cmd;
+      if (chk.status === 0) return { cmd, pythonPath: extraPyPath };
     } catch {
       // continue
     }
@@ -131,23 +136,24 @@ async function startBackendIfAvailable() {
     writeBootLog("INFO", `Reusing already-running FastAPI backend on 127.0.0.1:${backendPort}.`);
     return;
   }
-  const pyExe = findPythonExecutable();
-  if (!pyExe) {
+  const pyInfo = findPythonExecutable();
+  if (!pyInfo) {
     writeBootLog(
       "WARN",
       "FastAPI Python runtime not found locally. UI will serve; install backend/requirements.txt or set BACKEND_INTERNAL_URL for API routes.",
     );
     return;
   }
-  writeBootLog("INFO", `Starting FastAPI backend on 127.0.0.1:${backendPort} (${pyExe})...`);
+  writeBootLog("INFO", `Starting FastAPI backend on 127.0.0.1:${backendPort} (${pyInfo.cmd})...`);
   backendProc = spawn(
-    pyExe,
+    pyInfo.cmd,
     ["-m", "uvicorn", "backend.app.main:app", "--host", "127.0.0.1", "--port", backendPort],
     {
       cwd: rootDir,
       stdio: "inherit",
       env: {
         ...process.env,
+        PYTHONPATH: pyInfo.pythonPath,
         CASHFLOW_DB_PATH: process.env.CASHFLOW_DB_PATH || "backend/data/cashflow-prod.sqlite3",
         CASHFLOW_INIT: process.env.CASHFLOW_INIT || "demo",
         AI02_MODE: process.env.AI02_MODE || "local",

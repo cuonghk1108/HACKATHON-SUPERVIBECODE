@@ -11,6 +11,7 @@ node_modules/
 dist/
 panel-boot.log
 backend/data/
+backend/.pydeps/
 *.sqlite3*
 uploads/
 generated_pdfs/
