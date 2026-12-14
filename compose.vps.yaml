@@ -4,15 +4,43 @@ services:
       context: .
       dockerfile: Dockerfile.backend
     restart: unless-stopped
-    env_file:
-      - path: ./backend/.env
-        required: false
     environment:
       APP_ENV: production
-      COOKIE_SECURE: "true"
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
       CASHFLOW_DB_PATH: /app/backend/data/cashflow-prod.sqlite3
       CASHFLOW_INIT: ${CASHFLOW_INIT:-demo}
+      APP_URL: https://${DOMAIN:-cashflowguardai.click}
+      FRONTEND_URL: https://${DOMAIN:-cashflowguardai.click}
+      BACKEND_URL: https://${DOMAIN:-cashflowguardai.click}
+      CORS_ORIGINS: ${CORS_ORIGINS:-https://cashflowguardai.click,https://www.cashflowguardai.click}
+      SESSION_SECRET: ${SESSION_SECRET:-}
+      JWT_SECRET: ${JWT_SECRET:-}
+      SUPERADMIN_BOOTSTRAP_EMAIL: ${SUPERADMIN_BOOTSTRAP_EMAIL:-}
+      SUPERADMIN_BOOTSTRAP_PASSWORD: ${SUPERADMIN_BOOTSTRAP_PASSWORD:-}
+      SUPERADMIN_BOOTSTRAP_NAME: ${SUPERADMIN_BOOTSTRAP_NAME:-Super Admin · CashFlow Guard AI}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: https://${DOMAIN:-cashflowguardai.click}/api/auth/google/callback
+      VIETQR_API_BASE: ${VIETQR_API_BASE:-https://api.vietqr.org}
+      VIETQR_USERNAME: ${VIETQR_USERNAME:-}
+      VIETQR_PASSWORD: ${VIETQR_PASSWORD:-}
+      VIETQR_CALLBACK_USERNAME: ${VIETQR_CALLBACK_USERNAME:-}
+      VIETQR_CALLBACK_PASSWORD: ${VIETQR_CALLBACK_PASSWORD:-}
+      VIETQR_CALLBACK_TOKEN_TTL: ${VIETQR_CALLBACK_TOKEN_TTL:-300}
+      VIETQR_CALLBACK_SIGN_SECRET: ${VIETQR_CALLBACK_SIGN_SECRET:-}
       AI02_MODE: ${AI02_MODE:-local}
+      AI_PROVIDER: ${AI_PROVIDER:-gemini}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+      ZALO_APP_ID: ${ZALO_APP_ID:-}
+      ZALO_APP_SECRET: ${ZALO_APP_SECRET:-}
+      ZALO_OA_SECRET_KEY: ${ZALO_OA_SECRET_KEY:-}
+      ZALO_REDIRECT_URI: https://${DOMAIN:-cashflowguardai.click}/api/zalo/oauth/callback
+      ZALO_OA_ACCESS_TOKEN: ${ZALO_OA_ACCESS_TOKEN:-}
+      ZALO_OA_REFRESH_TOKEN: ${ZALO_OA_REFRESH_TOKEN:-}
+      ZALO_WEBHOOK_STRICT: ${ZALO_WEBHOOK_STRICT:-false}
     expose:
       - "8000"
     volumes:

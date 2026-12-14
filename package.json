@@ -1,0 +1,15 @@
+{
+  "name": "cashflow-guard-ai",
+  "version": "2.0.0",
+  "private": true,
+  "description": "CashFlow Guard AI — Enterprise Financial Intelligence Platform (Next.js + FastAPI)",
+  "scripts": {
+    "postinstall": "npm --prefix frontend ci --include=dev || npm --prefix frontend install --include=dev",
+    "build": "node scripts/build-panel.mjs",
+    "start": "node scripts/start-panel.mjs",
+    "dev": "npm --prefix frontend run dev"
+  },
+  "engines": {
+    "node": ">=20.9"
+  }
+}
