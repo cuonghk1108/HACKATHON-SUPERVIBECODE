@@ -51,11 +51,11 @@ const WORKSPACE_NAV: Array<{
   shortDesc: string;
   Icon: typeof LayoutDashboard;
 }> = [
-  { step: 4, label: "Tổng quan & AI Dự báo", shortDesc: "PII · What-if · Kép", Icon: Sparkles },
-  { step: 1, label: "Đơn hàng Excel", shortDesc: "Kiểm lỗi SKU", Icon: FileSpreadsheet },
-  { step: 2, label: "Xuất kho & PDF", shortDesc: "Barcode · INV-001", Icon: ScanBarcode },
-  { step: 3, label: "OCR Hóa đơn đầu vào", shortDesc: "Công nợ phải trả", Icon: FileScan },
-  { step: 5, label: "Đối soát QR & Sổ quỹ", shortDesc: "Chống trùng ×3", Icon: QrCode },
+  { step: 1, label: "Đơn hàng Excel", shortDesc: "Bước 1 · Kiểm lỗi SKU", Icon: FileSpreadsheet },
+  { step: 2, label: "Xuất kho & PDF", shortDesc: "Bước 2 · Barcode · INV-001", Icon: ScanBarcode },
+  { step: 3, label: "OCR Hóa đơn đầu vào", shortDesc: "Bước 3 · Công nợ phải trả", Icon: FileScan },
+  { step: 4, label: "Tổng quan & AI Dự báo", shortDesc: "Bước 4 · PII · What-if · Kép", Icon: Sparkles },
+  { step: 5, label: "Đối soát QR & Sổ quỹ", shortDesc: "Bước 5 · VietQR · Chống trùng ×3", Icon: QrCode },
 ];
 
 const ROLE_LABELS: Record<string, string> = {
@@ -194,10 +194,19 @@ export function AppShell({
                     />
                     {(!collapsed || isMobile) && (
                       <div className="min-w-0 flex-1">
-                        <p className={`truncate text-[13.5px] leading-snug ${isActive ? "font-bold" : "font-medium"}`}>
-                          {item.label}
-                        </p>
-                        <p className="truncate text-[11px] text-[#667085]">{item.shortDesc}</p>
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-[10px] font-bold ${
+                              isActive ? "bg-[#D71920] text-white" : "bg-[#F2F4F7] text-[#475467]"
+                            }`}
+                          >
+                            {item.step}
+                          </span>
+                          <p className={`truncate text-[13.5px] leading-snug ${isActive ? "font-bold" : "font-medium"}`}>
+                            {item.label}
+                          </p>
+                        </div>
+                        <p className="mt-0.5 truncate text-[11px] text-[#667085]">{item.shortDesc}</p>
                       </div>
                     )}
                   </button>
