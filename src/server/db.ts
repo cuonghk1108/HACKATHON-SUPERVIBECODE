@@ -841,19 +841,17 @@ export function seedDemoLedger(db: DatabaseSync, preset: DemoPreset = "demo"): v
 
   // Case 1 (`demo` - critical_cash_conflict) & Case 5 (`s01_start` - COF001 = 28 pre-fulfillment)
   db.prepare("INSERT OR REPLACE INTO accounts (id, balance_vnd, updated_at) VALUES (1, ?, ?)").run(30_000_000, nowIso);
-  insertBill.run("INV-001", "receivable", "Quán Cà Phê Mộc (Chị Lan)", 45_000_000, "2026-12-15", nowIso);
-  insertBill.run("PAY-001", "payable", "Công ty TNHH Nông Sản Tây Nguyên (IN-2026-01)", 60_000_000, "2026-12-12", nowIso);
-
-  insertPromise.run("PROM-001", "INV-001", 20_000_000, "2026-12-11", "confirmed", "Thứ Sáu này chị Lan trả trước 20 triệu", nowIso);
-  insertPromise.run("PROM-002", "INV-001", 25_000_000, null, "pending_review", "Phần còn lại 25 triệu tuần sau chị chuyển", nowIso);
-
-  insertPr.run("PR-1", "INV-001", 20_000_000, "DEMO-QR-001", "pending", nowIso);
 
   const cofStock = preset === "s01_start" ? 28 : 13;
   insertProd.run("COF001", "BC-COF001-893", "Cà phê Robusta rang mộc (Thùng 10kg)", 1_200_000, 1_200_000, 19, 25, cofStock);
   insertProd.run("MIL001", "BC-MIL001-412", "Sữa đặc chuyên pha chế (Thùng 48 lon)", 1_080_000, 1_080_000, 10, 40, 40);
 
   if (preset === "demo") {
+    insertBill.run("INV-001", "receivable", "Quán Cà Phê Mộc (Chị Lan)", 45_000_000, "2026-12-15", nowIso);
+    insertBill.run("PAY-001", "payable", "Công ty TNHH Nông Sản Tây Nguyên (IN-2026-01)", 60_000_000, "2026-12-12", nowIso);
+    insertPromise.run("PROM-001", "INV-001", 20_000_000, "2026-12-11", "confirmed", "Thứ Sáu này chị Lan trả trước 20 triệu", nowIso);
+    insertPromise.run("PROM-002", "INV-001", 25_000_000, null, "pending_review", "Phần còn lại 25 triệu tuần sau chị chuyển", nowIso);
+    insertPr.run("PR-1", "INV-001", 20_000_000, "DEMO-QR-001", "pending", nowIso);
     db.prepare(
       "INSERT OR IGNORE INTO stock_movements (sku, direction, quantity, source_type, source_id, moved_on) VALUES ('COF001', 'OUT', 15, 'ORDER_FULFILL', 'ORD-001', '2026-12-10')",
     ).run();

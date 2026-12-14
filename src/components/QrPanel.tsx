@@ -14,6 +14,7 @@ const STATUS: Record<PaymentRequest["status"], [string, string]> = {
   pending: ["Chờ thanh toán", "badge"],
   paid: ["Đã thanh toán", "badge ok"],
   needs_review: ["Chờ đối soát", "badge err"],
+  needs_reconciliation: ["Chờ đối soát", "badge err"],
 };
 
 /** QR payment requests and a simulated payment provider (no real money moves). */

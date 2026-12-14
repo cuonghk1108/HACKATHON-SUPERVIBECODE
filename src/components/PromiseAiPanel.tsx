@@ -170,32 +170,23 @@ export function PromiseAiPanel({ cf, asOf, onMutated, onOpenZalo, onQaS04Update 
             invoice_id: primaryInvoice.invoice_id,
             remaining_vnd: remaining(primaryInvoice) || primaryInvoice.total_vnd,
             sent_at: `${asOf}T09:00:00+07:00`,
-            auto_save: autoSave,
+            auto_save: autoSave && Boolean(primaryInvoice),
           }
         : {
             invoice_id: "INV-001",
             remaining_vnd: 45_000_000,
             sent_at: `${asOf}T09:00:00+07:00`,
-            auto_save: autoSave,
+            auto_save: autoSave && Boolean(primaryInvoice),
           };
       const res = await extractPromises(message, ctx);
       setExtractResult(res);
       setPiiPreview({ sanitized_message: res.sanitized_message, pii_redacted: res.pii_redacted });
       if (res.promises.length > 0) {
-        if (autoSave) {
-          const autoMarked: Record<number, boolean> = {};
-          res.promises.forEach((p, idx) => {
-            if (p.expected_on) autoMarked[idx] = true;
-          });
-          setSavedIndices(autoMarked);
-          await onMutated();
-        }
+        if (autoSave && primaryInvoice) await onMutated();
         notify(
           "success",
-          autoSave
-            ? `AI tự động tách & đồng bộ ${res.promises.length} lời hẹn vào sổ dự báo`
-            : `AI trích xuất thành công ${res.promises.length} lời hẹn`,
-          `Đã che ${res.pii_redacted.length} thực thể PII (${res.pii_redacted.map((p) => p.token).join(", ") || "không có"}).`,
+          autoSave && primaryInvoice ? "Đã tách và lưu bản nháp để duyệt" : "Đã trích xuất lời hẹn",
+          `Đã che ${res.pii_redacted.length} thực thể PII.`,
         );
         onQaS04Update(
           "pass",
@@ -218,8 +209,8 @@ export function PromiseAiPanel({ cf, asOf, onMutated, onOpenZalo, onQaS04Update 
   async function handleApproveExtracted(idx: number) {
     if (!extractResult || !primaryInvoice) return;
     const item = extractResult.promises[idx];
-    if (!item.expected_on) {
-      notify("warning", "Khoản chưa xác định ngày", "P-02 có ngày mơ hồ ('tuần sau') nên không thể duyệt trực tiếp vào dự báo.");
+    if (!item.expected_on || item.needs_review) {
+      notify("warning", "Khoản chưa xác định ngày", "Xác nhận ngày và các điều kiện thanh toán trong danh sách chờ duyệt.");
       return;
     }
     setSavingIdx(idx);
@@ -379,7 +370,7 @@ export function PromiseAiPanel({ cf, asOf, onMutated, onOpenZalo, onQaS04Update 
                   onChange={(e) => setAutoSave(e.target.checked)}
                   className="h-3.5 w-3.5 accent-[#D71920]"
                 />
-                <span>Tự động duyệt &amp; đồng bộ sổ</span>
+                <span>Lưu bản nháp chờ duyệt</span>
               </label>
               <button
                 type="button"
@@ -509,7 +500,7 @@ export function PromiseAiPanel({ cf, asOf, onMutated, onOpenZalo, onQaS04Update 
         <div className="mt-3.5 grid grid-cols-1 gap-3 md:grid-cols-2">
           {/* Scheduled / Completed Promises (e.g., PROM-001 / P-01) */}
           {cf.promises.map((p: PaymentPromise) => {
-            const isReceived = p.status === "completed";
+            const isReceived = p.status === "completed" || p.status === "received";
             return (
               <div
                 key={p.promise_id}

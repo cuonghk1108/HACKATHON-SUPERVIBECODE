@@ -7,13 +7,16 @@ ENV PORT=8000
 WORKDIR /app
 
 COPY backend/requirements.txt /tmp/requirements.txt
-RUN pip install --no-cache-dir -r /tmp/requirements.txt \
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip install --no-cache-dir -r /tmp/requirements.txt \
     && groupadd --system app \
     && useradd --system --gid app --home-dir /app app \
     && mkdir -p /app/backend/data /app/data/backups /app/scripts \
     && chown -R app:app /app
 
 COPY --chown=app:app backend /app/backend
+COPY --chown=app:app fixtures /app/fixtures
 COPY --chown=app:app scripts/migrate_sqlite_to_postgres.py /app/scripts/migrate_sqlite_to_postgres.py
 
 USER app

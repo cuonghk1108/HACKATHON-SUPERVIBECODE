@@ -14,9 +14,10 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 function shouldProxyToExternalPython(): string | null {
-  const forcePy = env("USE_PYTHON_BACKEND", "").toLowerCase() === "true";
+  const mode = env("USE_PYTHON_BACKEND", "").toLowerCase();
   const extUrl = env("BACKEND_INTERNAL_URL", "").replace(/\/$/, "");
-  if (forcePy && extUrl) return extUrl;
+  if (mode === "false") return null;
+  if (mode === "true" && extUrl) return extUrl;
   if (extUrl && !extUrl.includes("127.0.0.1") && !extUrl.includes("localhost")) {
     return extUrl;
   }

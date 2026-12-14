@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="frontend/public/brand/cashflow-guard-logo.png" width="156" alt="Logo CashFlow Guard AI">
+  <img src="public/brand/cashflow-guard-logo.png" width="156" alt="Logo CashFlow Guard AI">
 </p>
 
 # CashFlow Guard AI
@@ -104,7 +104,7 @@ Repository còn lưu ảnh mẫu AI05 và các script OCR ảnh chat. Manifest f
 
 ```mermaid
 flowchart TD
-    Web["Giao diện Next.js và quản trị"] -->|"Yêu cầu /api cùng nguồn"| API["FastAPI và xử lý nghiệp vụ"]
+    Web["Giao diện Next.js và quản trị"] -->|"Yêu cầu /api cùng nguồn"| API["API nghiệp vụ"]
     API --> DB[("SQLite: sổ quỹ, kho và tài khoản")]
     API -->|"Trích xuất khi bật nhà cung cấp"| AI["Gemini hoặc OpenAI"]
     API -->|"Cấp quyền OA và gửi tin"| Zalo["Zalo Official Account"]
@@ -112,7 +112,7 @@ flowchart TD
     Google["Google OAuth"] -->|"Callback đăng nhập"| API
 ```
 
-Next.js chuyển tiếp đường dẫn API và callback về FastAPI. Backend kiểm tra quyền ở các tuyến được bảo vệ, xác thực dữ liệu, ghi các thay đổi nghiệp vụ và tính dự báo. SQLite lưu số dư, tồn kho và trạng thái. Các tích hợp bên ngoài tham gia theo cấu hình của từng môi trường. Xem [cấu hình chuyển tiếp](frontend/next.config.mjs), [điểm vào FastAPI](backend/app/main.py) và [mô-đun cơ sở dữ liệu](backend/app/database.py).
+Next.js mặc định chạy API nghiệp vụ bằng Node.js và SQLite. Cấu hình Docker triển khai FastAPI riêng và Next.js chuyển tiếp các yêu cầu API về FastAPI. Backend kiểm tra quyền ở các tuyến được bảo vệ, xác thực dữ liệu, ghi các thay đổi nghiệp vụ và tính dự báo. SQLite lưu số dư, tồn kho và trạng thái. Các tích hợp bên ngoài tham gia theo cấu hình của từng môi trường. Xem [cấu hình chuyển tiếp](src/app/api/%5B...path%5D/route.ts), [điểm vào FastAPI](backend/app/main.py) và [mô-đun cơ sở dữ liệu](backend/app/database.py).
 
 ## Công nghệ sử dụng
 
@@ -127,7 +127,7 @@ Next.js chuyển tiếp đường dẫn API và callback về FastAPI. Backend k
 | Kiểm thử | pytest, FastAPI TestClient, trình chạy test tích hợp của Node.js | Đối chiếu nghiệp vụ và kiểm thử hồi quy. |
 | Triển khai | Docker, Docker Compose, Caddy trong cấu hình VPS | Tách frontend và backend, duy trì dữ liệu, thiết lập proxy HTTPS. |
 
-Dockerfile dùng Node 25 và Python 3.12. Các phụ thuộc frontend được khóa trong [frontend/package-lock.json](frontend/package-lock.json). Thư viện backend nằm trong [requirements.txt](backend/requirements.txt), bộ kiểm thử có [tệp phụ thuộc riêng](backend/requirements-test.txt).
+Dockerfile dùng Node 25 và Python 3.12. Các phụ thuộc frontend được khóa trong [package-lock.json](package-lock.json). Thư viện backend nằm trong [requirements.txt](backend/requirements.txt), bộ kiểm thử có [tệp phụ thuộc riêng](backend/requirements-test.txt).
 
 ## Cấu trúc thư mục
 
@@ -137,11 +137,12 @@ backend/
     routers/         API nghiệp vụ, AI, xác thực và tích hợp
     services/        Dự báo, xử lý dữ liệu, bảo mật và kết nối nhà cung cấp
   scripts/           Khởi tạo quản trị cấp hệ thống
-frontend/
-  src/app/           Các trang Next.js
-  src/components/    Thành phần giao diện, tài khoản và quản trị
-  src/lib/           Mã gọi API
-  public/brand/      Nhận diện sản phẩm
+src/
+  app/              Các trang và điều phối API Next.js
+  components/       Thành phần giao diện, tài khoản và quản trị
+  lib/              Mã gọi API
+  server/           Xử lý nghiệp vụ và SQLite trên Node.js
+public/brand/       Nhận diện sản phẩm
 docs/                Tài liệu thiết kế, triển khai và kết quả AI04
 fixtures/            Tin nhắn giả lập, PDF mẫu và dữ liệu dự báo
 scripts/             Điểm vào triển khai, script kiểm tra và đánh giá
@@ -193,41 +194,38 @@ Sau khi chạy máy chủ, mở [Swagger UI](http://127.0.0.1:8000/docs) để x
 
 ## Cài đặt và chạy dự án
 
-Cần Git, Node.js 25 với npm và Python 3.12. Dùng quyền truy cập repository do đội cấp. Cài gói Node từ thư mục frontend vì lockfile nằm ở đó. Chạy lệnh Python từ thư mục gốc.
+### Trình diễn cục bộ bằng Node.js
+
+Cài Node.js 24 hoặc 25 và chạy các lệnh từ thư mục gốc. Tệp cấu hình mẫu dùng một sổ SQLite riêng cho demo.
 
 ```powershell
 git clone https://github.com/cuonghk1108/HACKATHON-SUPERVIBECODE.git
 cd HACKATHON-SUPERVIBECODE
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt
-npm --prefix frontend ci
-if (!(Test-Path backend/.env)) { Copy-Item backend/.env.example backend/.env }
-if (!(Test-Path frontend/.env.local)) { Copy-Item frontend/.env.example frontend/.env.local }
+npm ci
+if (!(Test-Path .env.local)) { Copy-Item .env.example .env.local }
+npm run dev -- --hostname 127.0.0.1
 ```
 
-Với macOS và Linux, dùng `python3 -m venv .venv` và chạy `./.venv/bin/python`. Chỉ sao chép tệp mẫu khi cấu hình đích chưa có.
+Đặt `CASHFLOW_ENABLE_DEMO_MUTATIONS=true` trong `.env.local` của sổ demo để chạy đặt lại mẫu và QR giả lập. Mở [dashboard](http://127.0.0.1:3000/dashboard) và chọn chạy S01–S07 trong bảng QA. Thiết lập `AI02_MODE=local` khi kiểm thử bằng 20 tin giả lập. Giữ quyền đặt lại và webhook giả lập tắt trên sổ đang vận hành.
 
-**Backend demo.** Trong `backend/.env`, đặt `CASHFLOW_DB_PATH=backend/data/cashflow-demo.sqlite3`, `CASHFLOW_INIT=demo` và `AI02_MODE=local`. Khi chạy HTTP cục bộ, đặt `APP_ENV=development` và `COOKIE_SECURE=false`. Hai thao tác đặt lại sổ và QR giả lập cần `CASHFLOW_ENABLE_DEMO_MUTATIONS=true` trên ledger demo riêng. Giữ công tắc này tắt ở môi trường dùng chung.
+Đóng gói với `npm run build`, sau đó chạy `npm run start:next`. `start.bat` mở bản demo Node.js cục bộ trên Windows.
 
-**Frontend kết nối API.** Trong `frontend/.env.local`, đặt `NEXT_PUBLIC_USE_MOCKS=false`, `NEXT_PUBLIC_USE_AI02=true` và `BACKEND_INTERNAL_URL=http://127.0.0.1:8000`. Để `NEXT_PUBLIC_API_BASE=` trống nhằm dùng đường dẫn API cùng nguồn.
+### Chạy với FastAPI
 
-Chạy hai cửa sổ lệnh từ thư mục gốc:
+Cài Python 3.12, tạo môi trường ảo và cài `backend/requirements.txt`. Thiết lập một sổ riêng trong `backend/.env` rồi chạy:
 
 ```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt
+if (!(Test-Path backend/.env)) { Copy-Item backend/.env.example backend/.env }
 .\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 ```
 
-```powershell
-npm --prefix frontend run dev
-```
-
-Mở [ứng dụng](http://localhost:3000), [dashboard](http://localhost:3000/dashboard) và [kiểm tra API](http://127.0.0.1:8000/api/healthz). SQLite tự tạo cấu trúc khi mở sổ mới. Luồng này dùng hai tiến trình và không cần tiến trình xử lý nền riêng.
-
-Để build và chạy frontend từ manifest đã khóa, dùng `npm --prefix frontend run build` rồi `npm --prefix frontend run start`. Duy trì backend ở địa chỉ đã cấu hình cho proxy.
+Trong môi trường Next.js, đặt `USE_PYTHON_BACKEND=true` và `BACKEND_INTERNAL_URL=http://127.0.0.1:8000`. Dùng một tệp SQLite riêng cho từng backend vì cấu trúc bảng của hai backend khác nhau. Sổ thử FastAPI chỉ cho phép reset và QR mô phỏng từ địa chỉ loopback khi đã bật cờ demo.
 
 ## Biến môi trường
 
-Xem mẫu [backend](backend/.env.example), [frontend](frontend/.env.example) và [VPS](deploy/vps/env.example). Chỉ đưa tham số dành cho trình duyệt vào biến bắt đầu bằng `NEXT_PUBLIC_`. Khóa API, mật khẩu và token phải nằm ở backend hoặc kho bí mật của môi trường chạy.
+Xem mẫu [backend](backend/.env.example), [Next.js](.env.example) và [VPS](deploy/vps/env.example). Chỉ đưa tham số dành cho trình duyệt vào biến bắt đầu bằng `NEXT_PUBLIC_`. Khóa API, mật khẩu và token phải nằm ở backend hoặc kho bí mật của môi trường chạy.
 
 | Biến | Dùng khi nào |
 | --- | --- |
@@ -284,7 +282,9 @@ Tạo cấu hình thử nghiệm tách biệt. Dùng AI cục bộ, dữ liệu 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r backend/requirements-test.txt
 .\.venv\Scripts\python.exe -m pytest -q tests/test_ai01.py tests/test_preview_api.py
-node --test frontend/src/mocks/db.test.ts
+node --test src/mocks/db.test.ts
+# Chạy trên sổ demo riêng đã bật quyền reset.
+python scripts/check_demo.py --port 3000
 ```
 
 | Nhóm | Bài kiểm tra |
@@ -293,7 +293,7 @@ node --test frontend/src/mocks/db.test.ts
 | Tồn, dự báo và sổ | [Kiểm thử dự báo](tests/test_forecast.py), [tích hợp AI03](tests/test_ai03_integration.py) và [kiểm thử sổ](tests/test_ledger_api.py). |
 | Xác thực và quản trị | [Kiểm thử tài khoản](tests/test_enterprise_auth_security.py), [quản trị](tests/test_superadmin_control_center.py) và [hàng rào an toàn](tests/test_security_controls.py). |
 | Callback | [VietQR](tests/test_vietqr_callback.py) và [Zalo](tests/test_zalo_openapi.py). |
-| AI04 | [Báo cáo đã lưu](docs/ai_eval_report.md) và [chi tiết từng ca](docs/ai_eval_report.json). Script đánh giá hiện cần khôi phục giao diện `usage_log` trong cổng gọi AI để chạy lại trên bản mã này. |
+| AI04 | [Báo cáo đã lưu](docs/ai_eval_report.md) và [chi tiết từng ca](docs/ai_eval_report.json). Chạy `python scripts/eval_ai_20.py --mode local` cho FastAPI. Thêm `--node-port 3000` để đo bản Node.js đang chạy ở loopback. |
 
 Báo cáo AI04 ghi nhận **20/20 tin đúng số tiền**, **17/17 đợt đúng ngày cụ thể** và **7/7 đợt cần duyệt đúng trạng thái và ngày**. Trung bình **7,73 ms/tin** qua TestClient, chế độ local với 20 tin giả lập. Lượt chạy này chưa dùng để suy ra hiệu năng hoặc độ chính xác với dữ liệu thật.
 
@@ -301,7 +301,7 @@ Báo cáo AI04 ghi nhận **20/20 tin đúng số tiền**, **17/17 đợt đún
 
 | Môi trường | Cấu hình |
 | --- | --- |
-| Máy phát triển | Chạy FastAPI và Next.js trong hai cửa sổ. Có thể dùng `docker compose up -d --build` với cấu hình SQLite local. |
+| Máy phát triển | Dùng Next.js và API Node.js cho demo cục bộ. Có thể dùng `docker compose up -d --build` cho mô hình Next.js và FastAPI. |
 | Thử nghiệm tích hợp | Dùng ổ dữ liệu riêng, quyền test và HTTPS. Kiểm tra quyền truy cập, callback và trạng thái giao dịch. |
 | VPS | Dùng [compose.vps.yaml](compose.vps.yaml), [Caddyfile](deploy/vps/Caddyfile) và [mẫu môi trường](deploy/vps/env.example). Xác minh cổng, tên miền và dữ liệu trước khi phát hành. |
 
@@ -314,7 +314,7 @@ docker compose --env-file .env.vps -f compose.vps.yaml logs --tail=100
 
 Giữ ổ dữ liệu SQLite giữa các lần cập nhật. Tạo bản sao lưu nhất quán và thử mở lại trên môi trường tách biệt trước khi thay đổi schema. Theo dõi `/api/healthz`, trạng thái container và giao dịch chờ đối soát. [Hướng dẫn VPS cũ](docs/deployment/personal-vps.md) có ví dụ PostgreSQL. Khi có khác biệt, dùng Compose và mô-đun dữ liệu của bản mã đang chạy.
 
-Các lệnh `npm run build` và `npm start` ở gốc dành cho môi trường quản lý ứng dụng Node.js, thông qua [script build](scripts/build-panel.mjs) và [điểm vào server](server.js). Cài gói theo lockfile frontend khi cần tái tạo đúng phiên bản.
+Các lệnh `npm ci`, `npm run build` và `npm run start:next` chạy từ thư mục gốc. Điểm vào cho panel quản trị tiến trình Node.js là [server.js](server.js).
 
 ## Đội ngũ phát triển
 

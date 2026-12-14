@@ -62,7 +62,7 @@ def read_state(anchor):
                     invoice_id=row["invoice_id"],
                     amount_vnd=row["amount_vnd"],
                     reference=row["reference"],
-                    status=row["status"],
+                    status="needs_reconciliation" if row["status"] == "needs_review" else row["status"],
                 )
                 for row in db.execute(
                     "SELECT request_id, invoice_id, amount_vnd, reference, status "
@@ -99,7 +99,7 @@ def read_state(anchor):
         if settled_left >= row["amount_vnd"]:
             settled_budget[key] = settled_left - row["amount_vnd"]
             promises.append(dict(invoice_id=key, promise_id=row["promise_id"], amount_vnd=row["amount_vnd"],
-                                 expected_on=row["due_date"], status="completed", version=1, evidence=""))
+                                 expected_on=row["due_date"], status="received", version=1, evidence=""))
             continue
         if not remaining.get(key):
             continue
@@ -114,13 +114,21 @@ def read_state(anchor):
 
 
 def calculate(as_of, promise_id, delay_days):
+    if as_of is None:
+        db = connect()
+        try:
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name='workspace_demo_clock'").fetchone():
+                setting = db.execute("SELECT as_of FROM workspace_demo_clock WHERE id=1").fetchone()
+                as_of = date.fromisoformat(setting[0]) if setting else None
+        finally:
+            db.close()
     anchor = as_of or datetime.now(timezone(timedelta(hours=7))).date()
     if anchor.year >= 9999:
         raise HTTPException(422, "Ngày quá xa.")
     state, items, warnings = read_state(anchor)
     if delay_days and not promise_id:
         raise HTTPException(422, "Chọn lời hẹn trước khi mô phỏng.")
-    if promise_id and not any(p["promise_id"] == promise_id and p["expected_on"] > anchor.isoformat()
+    if promise_id and not any(p["promise_id"] == promise_id and p["status"] == "approved" and p["expected_on"] > anchor.isoformat()
                               for p in state["promises"]):
         raise HTTPException(422, "Lời hẹn không có lịch thu tương lai hợp lệ.")
     args = (anchor, state["balance_vnd"], state["promises"], state["payables"])
@@ -157,3 +165,8 @@ def inventory(cash=Depends(cashflow)):
         "as_of", "inventory_source", "data_mode", "items", "minimum_vnd",
         "warnings", "decision_advisory"
     )}
+
+
+@router.get("/invoices")
+def invoices(cash=Depends(cashflow)):
+    return {"invoices": cash["invoices"]}

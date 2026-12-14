@@ -66,6 +66,13 @@ class ReviewPromiseInput(BaseModel):
     due_date: date
 
 
+class ConfirmPromiseInput(BaseModel):
+    invoice_id: str = Field(min_length=1, max_length=100)
+    amount_vnd: int = Field(gt=0, le=MAX_VND, strict=True)
+    expected_on: date
+    evidence: str | None = Field(default=None, max_length=8000)
+
+
 def timestamp() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -166,6 +173,19 @@ def append_promise(
     if bill["direction"] != "receivable" or bill["status"] != "unpaid":
         raise HTTPException(409, "Chỉ có thể thêm lịch thu cho hóa đơn phải thu chưa thanh toán.")
 
+    due_date = payload.due_date.isoformat() if payload.due_date else None
+    existing = connection.execute(
+        "SELECT * FROM promises WHERE bill_id=? AND amount_vnd=? AND due_date IS ?",
+        (bill_id, payload.amount_vnd, due_date),
+    ).fetchone()
+    if existing:
+        if due_date and existing["status"] == "pending_review":
+            connection.execute("UPDATE promises SET status='scheduled' WHERE promise_id=?", (existing["promise_id"],))
+            existing = connection.execute("SELECT * FROM promises WHERE promise_id=?", (existing["promise_id"],)).fetchone()
+        response.status_code = 200
+        response.headers["Cache-Control"] = "no-store"
+        return promise_from_row(existing)
+
     allocated = connection.execute(
         "SELECT COALESCE(SUM(amount_vnd), 0) AS total FROM promises WHERE bill_id = ?",
         (bill_id,),
@@ -174,7 +194,6 @@ def append_promise(
         raise HTTPException(409, "Tổng lịch thu vượt quá giá trị hóa đơn.")
 
     promise_id = f"PROM-{uuid4().hex[:12].upper()}"
-    due_date = payload.due_date.isoformat() if payload.due_date else None
     status = "scheduled" if due_date else "pending_review"
     connection.execute(
         """
@@ -197,6 +216,16 @@ def append_promise(
         "SELECT * FROM promises WHERE promise_id = ?", (promise_id,)
     ).fetchone()
     return promise_from_row(row)
+
+
+@router.post("/promises/confirm", response_model=Promise, status_code=201)
+def confirm_promise(
+    payload: ConfirmPromiseInput,
+    response: Response,
+    connection: sqlite3.Connection = Depends(get_connection),
+):
+    promise = PromiseInput(amount_vnd=payload.amount_vnd, due_date=payload.expected_on, source_message=payload.evidence)
+    return append_promise(payload.invoice_id, promise, response, connection)
 
 
 @router.get("/promises/vague", response_model=list[Promise])

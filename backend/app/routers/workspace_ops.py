@@ -8,10 +8,12 @@ from contextlib import contextmanager
 import hashlib
 import io
 import os
+import posixpath
 import re
 import sqlite3
 import zipfile
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 from xml.etree import ElementTree as ET
@@ -19,6 +21,10 @@ from xml.sax.saxutils import escape as xml_escape
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import StreamingResponse
+from reportlab.lib.colors import HexColor
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfgen.canvas import Canvas
 from pydantic import BaseModel, Field
 
 from ..database import connect, seed_demo
@@ -133,6 +139,10 @@ def ensure_ops_tables(conn: sqlite3.Connection) -> None:
             moved_on TEXT NOT NULL,
             UNIQUE(source_type, source_id, sku)
         );
+        CREATE TABLE IF NOT EXISTS workspace_demo_clock (
+            id INTEGER PRIMARY KEY CHECK(id = 1),
+            as_of TEXT NOT NULL
+        );
         """
     )
 
@@ -159,7 +169,6 @@ def get_catalog(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
 
 
 def get_sku_stock(conn: sqlite3.Connection, sku: str, as_of: str = "2026-12-10") -> int:
-    ensure_ops_tables(conn)
     row = conn.execute(
         """
         SELECT COALESCE(SUM(CASE WHEN direction='IN' THEN quantity ELSE -quantity END), 0) AS qty
@@ -235,11 +244,27 @@ class ResetRequest(BaseModel):
     preset: str = Field(default="demo")  # "demo" (seed_demo standard) or "s01_start" (COF001=28 before fulfill)
 
 
+class DemoClockRequest(BaseModel):
+    as_of: date
+
+
 def require_local_demo(request: Request):
-    if os.getenv("CASHFLOW_ENABLE_DEMO_MUTATIONS") != "true":
+    if os.getenv("CASHFLOW_ENABLE_DEMO_MUTATIONS") != "true" or os.getenv("CASHFLOW_INIT", "demo") != "demo":
         raise HTTPException(404, "Chức năng mô phỏng chưa bật.")
     if request.client is None or request.client.host not in {"127.0.0.1", "::1"}:
         raise HTTPException(403, "Chức năng mô phỏng chỉ dùng trên máy phát triển.")
+
+
+@router.post("/demo/clock", dependencies=[Depends(require_local_demo)])
+def set_demo_clock(body: DemoClockRequest):
+    day = body.as_of.isoformat()
+    with db_session() as conn:
+        conn.execute(
+            "INSERT INTO workspace_demo_clock (id,as_of) VALUES (1,?) "
+            "ON CONFLICT(id) DO UPDATE SET as_of=excluded.as_of",
+            (day,),
+        )
+    return {"as_of": day}
 
 
 @router.post("/demo/reset", dependencies=[Depends(require_local_demo)])
@@ -254,6 +279,7 @@ def reset_demo_workspace(
     with db_session() as conn:
         for tbl in (
             "payment_events",
+            "workspace_demo_clock",
             "payment_requests",
             "import_batches",
             "order_items",
@@ -279,8 +305,10 @@ def reset_demo_workspace(
         seed_demo(conn)
 
         if preset == "s01_start":
-            # Put COF001 at 28 (pre-fulfillment) so the presenter can walk through S01 -> S02 live
             conn.execute("DELETE FROM stock_movements WHERE source_type = 'ORDER_FULFILL' AND source_id = 'ORD-001'")
+            conn.execute("DELETE FROM promises")
+            conn.execute("DELETE FROM bills")
+            conn.execute("INSERT INTO sales_history (sku,sale_on,quantity) VALUES ('COF001','2026-12-11',5)")
 
     return {"ok": True, "preset": preset, "balance_vnd": 30_000_000}
 
@@ -316,14 +344,23 @@ def parse_xlsx_bytes(data: bytes) -> tuple[str, list[tuple[int, list[str]]]]:
                 shared_strings.append("".join(parts))
 
         sheet_name = "Orders"
+        sheet_index = 0
+        target = None
         if "xl/workbook.xml" in names:
             wb = ET.fromstring(zf.read("xl/workbook.xml"))
-            sheet_el = wb.find(".//main:sheets/main:sheet", ns)
-            if sheet_el is not None and sheet_el.attrib.get("name"):
-                sheet_name = sheet_el.attrib["name"]
+            sheets = wb.findall(".//main:sheets/main:sheet", ns)
+            sheet_index = next((i for i, element in enumerate(sheets) if element.get("name", "").casefold() == "orders"), 0)
+            if sheets:
+                sheet_el = sheets[sheet_index]
+                sheet_name = sheet_el.get("name", "Orders")
+                rel_id = sheet_el.get("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id")
+                rel_path = "xl/_rels/workbook.xml.rels"
+                if rel_id and rel_path in names:
+                    rels = ET.fromstring(zf.read(rel_path))
+                    target = next((row.get("Target") for row in rels if row.get("Id") == rel_id), None)
 
-        sheet_path = next((n for n in sorted(names) if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", n)), None)
-        if not sheet_path:
+        sheet_path = (target.lstrip("/") if target.startswith("/") else posixpath.normpath("xl/" + target)) if target else f"xl/worksheets/sheet{sheet_index + 1}.xml"
+        if sheet_path not in names:
             raise ValueError("Không tìm thấy trang tính (worksheet) trong tệp Excel.")
 
         ws = ET.fromstring(zf.read(sheet_path))
@@ -562,7 +599,9 @@ def download_sample_excel(kind: str):
         rows = [
             ["OrderID", "Customer", "SKU", "Qty", "UnitPrice"],
             ["ORD-001", "Quán Cà Phê Mộc (Chị Lan)", "COF001", 15, 1200000],
-            ["ORD-001", "Quán Cà Phê Mộc (Chị Lan)", "SKU_999", 25, 1080000],
+            ["ORD-001", "Quán Cà Phê Mộc (Chị Lan)", "MIL001", 25, 1080000],
+            [],
+            ["ORD-001", "Quán Cà Phê Mộc (Chị Lan)", "SKU_999", 1, 1080000],
         ]
         filename = "don_hang_loi_SKU_999.xlsx"
     elif kind == "valid":
@@ -575,7 +614,11 @@ def download_sample_excel(kind: str):
     else:
         raise HTTPException(404, "Chỉ hỗ trợ mẫu 'valid' hoặc 'error'.")
 
-    payload = build_xlsx_bytes([("DonHang", rows)])
+    payload = build_xlsx_bytes([
+        ("Customers", [["CustomerID", "Customer"], ["CUS-001", "Quán Cà Phê Mộc (Chị Lan)"]]),
+        ("Products", [["SKU", "UnitPrice"], ["COF001", 1200000], ["MIL001", 1080000]]),
+        ("Orders", rows),
+    ])
     return StreamingResponse(
         io.BytesIO(payload),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -583,6 +626,7 @@ def download_sample_excel(kind: str):
     )
 
 
+@router.post("/imports/excel/preview")
 @router.post("/orders/import/preview")
 async def preview_excel_order(
     file: UploadFile = File(...),
@@ -626,7 +670,8 @@ async def preview_excel_order(
     }
 
 
-@router.post("/orders/import/commit")
+@router.post("/imports/excel/commit", status_code=201)
+@router.post("/orders/import/commit", status_code=201)
 async def commit_excel_order(
     file: UploadFile = File(...),
     response: Response = None,
@@ -637,17 +682,21 @@ async def commit_excel_order(
     await file.close()
     if not data:
         raise HTTPException(422, "Tệp Excel trống.")
+    if len(data) > 5 * 1024 * 1024:
+        raise HTTPException(413, "Tệp vượt giới hạn 5 MiB.")
 
     file_hash = hashlib.sha256(data).hexdigest()
     conn = connect()
     try:
         ensure_ops_tables(conn)
+        conn.execute("BEGIN IMMEDIATE")
         existing_batch = conn.execute(
             "SELECT order_id, filename, customer_name, total_vnd, row_count, created_at FROM import_batches WHERE file_hash = ?",
             (file_hash,),
         ).fetchone()
         if existing_batch is not None:
             conn.commit()
+            response.status_code = 409
             return {
                 "status": "duplicate",
                 "message": f"Đã nhận diện tệp trùng (SHA-256 khớp đơn {existing_batch['order_id']}). Không tạo đơn hàng mới.",
@@ -672,25 +721,19 @@ async def commit_excel_order(
         order_id = parsed["order_id"]
         now = now_vn_iso()
 
-        existing_order = conn.execute("SELECT order_id, status, total_vnd FROM orders WHERE order_id = ?", (order_id,)).fetchone()
-        if existing_order is None:
-            conn.execute(
-                """
-                INSERT INTO orders (order_id, customer_name, status, total_vnd, invoice_id, file_hash, created_at)
-                VALUES (?, ?, 'confirmed', ?, 'INV-001', ?, ?)
-                """,
-                (order_id, parsed["customer_name"], parsed["total_vnd"], file_hash, now),
-            )
-            for r in parsed["rows"]:
-                conn.execute(
-                    """
-                    INSERT INTO order_items (order_id, sku, product_name, qty, unit_price_vnd, line_total_vnd)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                    """,
-                    (order_id, r["sku"], r["product_name"], r["qty"], r["unit_price_vnd"], r["line_total_vnd"]),
-                )
-        else:
-            conn.execute("UPDATE orders SET file_hash = ? WHERE order_id = ?", (file_hash, order_id))
+        if conn.execute("SELECT 1 FROM orders WHERE order_id = ?", (order_id,)).fetchone():
+            raise HTTPException(409, "Mã đơn đã tồn tại.")
+        if any(r["order_id"] != order_id or r["customer_name"] != parsed["customer_name"] for r in parsed["rows"]):
+            raise HTTPException(422, "Mỗi tệp chỉ được chứa một mã đơn và một khách hàng.")
+        conn.execute(
+            "INSERT INTO orders (order_id, customer_name, status, total_vnd, invoice_id, file_hash, created_at) "
+            "VALUES (?, ?, 'confirmed', ?, NULL, ?, ?)",
+            (order_id, parsed["customer_name"], parsed["total_vnd"], file_hash, now),
+        )
+        conn.executemany(
+            "INSERT INTO order_items (order_id, sku, product_name, qty, unit_price_vnd, line_total_vnd) VALUES (?, ?, ?, ?, ?, ?)",
+            [(order_id, r["sku"], r["product_name"], r["qty"], r["unit_price_vnd"], r["line_total_vnd"]) for r in parsed["rows"]],
+        )
 
         conn.execute(
             """
@@ -700,16 +743,6 @@ async def commit_excel_order(
             (file_hash, file.filename or "upload.xlsx", order_id, parsed["customer_name"], parsed["total_vnd"], parsed["valid_count"], now),
         )
 
-        # Ensure matching receivable bill INV-001 exists (without duplicating if already seeded)
-        inv = conn.execute("SELECT bill_id FROM bills WHERE bill_id = 'INV-001'").fetchone()
-        if inv is None:
-            conn.execute(
-                """
-                INSERT INTO bills (bill_id, title, direction, amount_vnd, due_date, status, created_at)
-                VALUES ('INV-001', ?, 'receivable', ?, '2026-12-15', 'unpaid', ?)
-                """,
-                (parsed["customer_name"], parsed["total_vnd"], now),
-            )
         conn.commit()
     except Exception:
         conn.rollback()
@@ -747,6 +780,7 @@ def list_orders(response: Response):
 @router.get("/inventory/products")
 def list_inventory_products(
     as_of: str = Query("2026-12-10"),
+    order_id: str = Query("ORD-001"),
     response: Response = None,
 ):
     if response is not None:
@@ -756,25 +790,35 @@ def list_inventory_products(
         out = []
         for sku, meta in catalog.items():
             stock = get_sku_stock(conn, sku, as_of)
-            fulfilled_ord001 = (
-                conn.execute(
-                    "SELECT quantity FROM stock_movements WHERE sku=? AND source_type='ORDER_FULFILL' AND source_id='ORD-001'",
-                    (sku,),
-                ).fetchone()
-                if meta["in_ai03"]
-                else conn.execute(
-                    "SELECT quantity FROM extra_stock_movements WHERE sku=? AND source_type='ORDER_FULFILL' AND source_id='ORD-001'",
-                    (sku,),
-                ).fetchone()
-            )
+            table = "stock_movements" if meta["in_ai03"] else "extra_stock_movements"
+            sql = f"SELECT COALESCE(SUM(quantity),0) FROM {table} WHERE sku=? AND source_type='ORDER_FULFILL' AND source_id=?"
+            fulfilled_ord001 = conn.execute(sql, (sku, "ORD-001")).fetchone()[0]
+            fulfilled_order = conn.execute(sql, (sku, order_id)).fetchone()[0]
+            expected = conn.execute("SELECT COALESCE(SUM(qty),0) FROM order_items WHERE order_id=? AND sku=?", (order_id, sku)).fetchone()[0]
             out.append(
                 {
                     **meta,
                     "stock": stock,
-                    "ord001_fulfilled_qty": int(fulfilled_ord001["quantity"]) if fulfilled_ord001 else 0,
+                    "ord001_fulfilled_qty": fulfilled_ord001,
+                    "order_fulfilled_qty": fulfilled_order,
+                    "order_qty": expected,
                 }
             )
     return {"as_of": as_of, "products": out}
+
+
+@router.get("/products/barcode/{code}")
+def lookup_barcode(code: str, order_id: str = Query("ORD-001"), as_of: date = Query(date(2026, 12, 10))):
+    rows = list_inventory_products(as_of.isoformat(), order_id)["products"]
+    code = code.strip().upper()
+    product = next((row for row in rows if code in {row["sku"].upper(), row["barcode"].upper()}), None)
+    if not product:
+        raise HTTPException(404, "Không tìm thấy mã sản phẩm.")
+    remaining = product["stock"] - product["order_qty"]
+    return {**product, "stock_qty": product["stock"], "order_context": {
+        "in_order": product["order_qty"] > 0, "required_qty": product["order_qty"],
+        "remaining_after_fulfill": remaining, "will_trigger_reorder": remaining <= product["safety_stock"],
+    }}
 
 
 class FulfillRequest(BaseModel):
@@ -784,169 +828,200 @@ class FulfillRequest(BaseModel):
     moved_on: str = Field(default="2026-12-10")
 
 
+def invoice_for_order(order_id: str) -> str:
+    return "INV-" + order_id[4:] if re.fullmatch(r"ORD-[a-zA-Z0-9-]+", order_id) else "INV-ORDER:" + order_id
+
+
 @router.post("/inventory/fulfill")
-def fulfill_by_barcode(
-    body: FulfillRequest,
-    response: Response,
-):
+def fulfill_by_barcode(body: FulfillRequest, response: Response):
     response.headers["Cache-Control"] = "no-store"
+    try:
+        moved_on = date.fromisoformat(body.moved_on)
+    except ValueError:
+        raise HTTPException(422, "Ngày xuất kho không hợp lệ.") from None
     with db_session() as conn:
-        catalog = get_catalog(conn)
-        code = body.barcode_or_sku.strip().upper()
-
-        matched = None
-        for sku, meta in catalog.items():
-            if code == sku.upper() or code == str(meta["barcode"]).upper():
-                matched = meta
-                break
-        if matched is None:
-            raise HTTPException(404, f"Không tìm thấy sản phẩm khớp mã '{body.barcode_or_sku}'.")
-
-        sku = matched["sku"]
-        before_stock = get_sku_stock(conn, sku, body.moved_on)
-
-        if matched["in_ai03"]:
-            already = conn.execute(
-                "SELECT quantity, moved_on FROM stock_movements WHERE sku=? AND source_type='ORDER_FULFILL' AND source_id=?",
-                (sku, body.order_id),
-            ).fetchone()
-        else:
-            already = conn.execute(
-                "SELECT quantity, moved_on FROM extra_stock_movements WHERE sku=? AND source_type='ORDER_FULFILL' AND source_id=?",
-                (sku, body.order_id),
-            ).fetchone()
-
-        if already is not None:
-            return {
-                "status": "already_fulfilled",
-                "sku": sku,
-                "barcode": matched["barcode"],
-                "product_name": matched["name"],
-                "order_id": body.order_id,
-                "invoice_id": "INV-001",
-                "invoice_total_vnd": 45_000_000,
-                "quantity": int(already["quantity"]),
-                "stock_before": before_stock + int(already["quantity"]),
-                "stock_after": before_stock,
-                "message": f"Đơn {body.order_id} ({sku}) đã được xuất kho trước đó ({already['quantity']} thùng). Không trừ kho lặp.",
-            }
-
-        if body.quantity > before_stock:
-            raise HTTPException(
-                409,
-                f"Tồn kho {sku} hiện còn {before_stock} thùng, không đủ để xuất {body.quantity} thùng.",
-            )
-
-        if matched["in_ai03"]:
-            conn.execute(
-                """
-                INSERT INTO stock_movements (sku, direction, quantity, source_type, source_id, moved_on)
-                VALUES (?, 'OUT', ?, 'ORDER_FULFILL', ?, ?)
-                """,
-                (sku, body.quantity, body.order_id, body.moved_on),
-            )
-        else:
-            conn.execute(
-                """
-                INSERT INTO extra_stock_movements (sku, direction, quantity, source_type, source_id, moved_on)
-                VALUES (?, 'OUT', ?, 'ORDER_FULFILL', ?, ?)
-                """,
-                (sku, body.quantity, body.order_id, body.moved_on),
-            )
-
-        conn.execute("UPDATE orders SET status = 'fulfilled', invoice_id = 'INV-001' WHERE order_id = ?", (body.order_id,))
-        inv = conn.execute("SELECT bill_id FROM bills WHERE bill_id = 'INV-001'").fetchone()
-        if inv is None:
-            conn.execute(
-                """
-                INSERT INTO bills (bill_id, title, direction, amount_vnd, due_date, status, created_at)
-                VALUES ('INV-001', 'Quán Cà Phê Mộc (Chị Lan)', 'receivable', 45000000, '2026-12-15', 'unpaid', ?)
-                """,
-                (now_vn_iso(),),
-            )
-
-        after_stock = before_stock - body.quantity
-        return {
-            "status": "fulfilled",
-            "sku": sku,
-            "barcode": matched["barcode"],
-            "product_name": matched["name"],
-            "order_id": body.order_id,
-            "invoice_id": "INV-001",
-            "invoice_total_vnd": 45_000_000,
-            "quantity": body.quantity,
-            "stock_before": before_stock,
-            "stock_after": after_stock,
-            "message": f"Đã xuất {body.quantity} thùng {sku} (tồn {before_stock} → {after_stock}) và đồng bộ hóa đơn INV-001.",
-        }
+        conn.execute("BEGIN IMMEDIATE")
+        return fulfill_sku(conn, body, moved_on, response)
 
 
-def _pdf_escape(text: str) -> str:
-    # ASCII-safe helper for Helvetica PDF built-in font
-    ascii_map = str.maketrans(
-        "àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ"
-        "ÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄÌÍỊỈĨÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮỲÝỴỶỸĐ",
-        "aaaaaaaaaaaaaaaaaeeeeeeeeeeeiiiiiooooooooooooooooouuuuuuuuuuuyyyyyd"
-        "AAAAAAAAAAAAAAAAAEEEEEEEEEEEIIIIIOOOOOOOOOOOOOOOOOUUUUUUUUUUUYYYYYD",
+def fulfill_sku(conn, body, moved_on, response):
+    order = conn.execute("SELECT * FROM orders WHERE order_id = ?", (body.order_id,)).fetchone()
+    if order is None:
+        raise HTTPException(404, "Đơn hàng chưa được nhập.")
+    code = body.barcode_or_sku.strip().upper()
+    catalog = get_catalog(conn)
+    matched = next((item for item in catalog.values() if code in {item["sku"].upper(), item["barcode"].upper()}), None)
+    if matched is None:
+        raise HTTPException(404, "Không tìm thấy sản phẩm khớp mã.")
+    sku = matched["sku"]
+    expected = conn.execute("SELECT SUM(qty) FROM order_items WHERE order_id=? AND sku=?", (body.order_id, sku)).fetchone()[0]
+    if not expected:
+        raise HTTPException(422, "Sản phẩm không thuộc đơn hàng.")
+    before = get_sku_stock(conn, sku, body.moved_on)
+    table = "stock_movements" if matched["in_ai03"] else "extra_stock_movements"
+    invoice_id = invoice_for_order(body.order_id)
+    previous_bill = conn.execute("SELECT amount_vnd,direction FROM bills WHERE bill_id=?", (invoice_id,)).fetchone()
+    if previous_bill and (previous_bill["direction"] != "receivable" or previous_bill["amount_vnd"] != order["total_vnd"]):
+        raise HTTPException(409, "Số tiền hóa đơn đã có lệch tổng đơn. Cần đối chiếu trước khi xuất.")
+    fields = dict(sku=sku, barcode=matched["barcode"], product_name=matched["name"],
+                  order_id=body.order_id, invoice_total_vnd=order["total_vnd"])
+    already = conn.execute(
+        f"SELECT quantity FROM {table} WHERE sku=? AND source_type='ORDER_FULFILL' AND source_id=?",
+        (sku, body.order_id),
+    ).fetchone()
+    if already:
+        response.status_code = 409
+        return dict(**fields, status="already_fulfilled",
+                    invoice_id=invoice_id if order["invoice_id"] == invoice_id else None,
+                    quantity=already["quantity"], stock_before=before + already["quantity"], stock_after=before,
+                    message="Mã hàng này đã xuất cho đơn. Tồn kho giữ nguyên.")
+    if body.quantity != expected:
+        raise HTTPException(422, "Số lượng xuất phải bằng số lượng mã hàng trong đơn.")
+    if body.quantity > before:
+        raise HTTPException(409, "Tồn kho không đủ.")
+    conn.execute(
+        f"INSERT INTO {table} (sku, direction, quantity, source_type, source_id, moved_on) VALUES (?, 'OUT', ?, 'ORDER_FULFILL', ?, ?)",
+        (sku, body.quantity, body.order_id, moved_on.isoformat()),
     )
-    safe = text.translate(ascii_map)
-    return safe.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    shipped = {row[0] for row in conn.execute(
+        "SELECT sku FROM stock_movements WHERE source_type='ORDER_FULFILL' AND source_id=? "
+        "UNION SELECT sku FROM extra_stock_movements WHERE source_type='ORDER_FULFILL' AND source_id=?",
+        (body.order_id, body.order_id),
+    )}
+    needed = {row[0] for row in conn.execute("SELECT sku FROM order_items WHERE order_id=?", (body.order_id,))}
+    complete = needed <= shipped
+    if complete:
+        if previous_bill is None:
+            conn.execute(
+                "INSERT INTO bills (bill_id, title, direction, amount_vnd, due_date, status, created_at) "
+                "VALUES (?, ?, 'receivable', ?, ?, 'unpaid', ?)",
+                (invoice_id, order["customer_name"], order["total_vnd"], (moved_on + timedelta(days=5)).isoformat(), now_vn_iso()),
+            )
+        conn.execute("UPDATE orders SET status='fulfilled', invoice_id=? WHERE order_id=?", (invoice_id, body.order_id))
+
+    return dict(**fields, status="fulfilled" if complete else "partial",
+                invoice_id=invoice_id if complete else None, quantity=body.quantity,
+                stock_before=before, stock_after=before - body.quantity,
+                message="Đã xuất đủ hàng và lập hóa đơn." if complete else "Quét các mã còn lại để lập hóa đơn.")
 
 
-def build_invoice_pdf(invoice_id: str, customer: str, total_vnd: int, due_on: str) -> bytes:
-    """Build a crisp, valid single-page PDF 1.4 invoice using pure Python."""
-    lines = [
-        ("BT /F2 18 Tf 48 770 Td (CASHFLOW GUARD AI - HOA DON BAN HANG) Tj ET"),
-        ("BT /F1 10 Tf 48 748 Td (He thong quan tri van hanh & tai chinh SME2 - Doi 6 Super Vibecode) Tj ET"),
-        ("0.10 0.45 0.91 RG 1.5 w 48 736 m 547 736 l S 0 0 0 RG"),
-        (f"BT /F2 12 Tf 48 710 Td (Ma hoa don: {_pdf_escape(invoice_id)}) Tj ET"),
-        (f"BT /F1 11 Tf 48 692 Td (Khach hang: {_pdf_escape(customer)}) Tj ET"),
-        (f"BT /F1 11 Tf 48 674 Td (Ma don hang: ORD-001   |   Ngay lap: 10/12/2026   |   Han thanh toan: {_pdf_escape(due_on or '15/12/2026')}) Tj ET"),
-        ("0.91 0.94 0.99 rg 48 634 499 24 re f 0 0 0 rg"),
-        ("BT /F2 10 Tf 56 642 Td (SKU) Tj 130 0 Td (San pham) Tj 170 0 Td (SL) Tj 55 0 Td (Don gia) Tj 80 0 Td (Thanh tien) Tj ET"),
-        ("BT /F1 10 Tf 56 612 Td (COF001) Tj 130 0 Td (Ca phe Robusta rang moc) Tj 170 0 Td (15) Tj 55 0 Td (1.200.000 d) Tj 80 0 Td (18.000.000 d) Tj ET"),
-        ("BT /F1 10 Tf 56 592 Td (MIL001) Tj 130 0 Td (Sua dac chuyen pha che) Tj 170 0 Td (25) Tj 55 0 Td (1.080.000 d) Tj 80 0 Td (27.000.000 d) Tj ET"),
-        ("0.85 0.86 0.88 RG 0.8 w 48 576 m 547 576 l S 0 0 0 RG"),
-        (f"BT /F2 13 Tf 310 550 Td (TONG CONG: {total_vnd:,} VND) Tj ET".replace(",", ".")),
-        ("BT /F1 10 Tf 48 510 Td (Thong tin chuyen khoan QR: Ma doi soat DEMO-QR-001 | Tai khoan CashFlow Guard SME) Tj ET"),
-        ("BT /F1 9 Tf 48 488 Td (Chung tu duoc dong bo tu dong tu buoc xuat kho Barcode - Khong chinh sua thu cong.) Tj ET"),
-    ]
-    stream_data = "\n".join(lines).encode("latin-1")
+class ScannedItem(BaseModel):
+    sku: str = Field(min_length=1, max_length=120)
+    qty: int = Field(gt=0, strict=True)
 
-    objects = [
-        b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n",
-        b"2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n",
-        b"3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >> endobj\n",
-        b"4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n",
-        b"5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >> endobj\n",
-        f"6 0 obj << /Length {len(stream_data)} >> stream\n".encode("ascii") + stream_data + b"\nendstream endobj\n",
-    ]
-    out = bytearray(b"%PDF-1.4\n")
-    offsets = [0]
-    for obj in objects:
-        offsets.append(len(out))
-        out.extend(obj)
-    xref_pos = len(out)
-    out.extend(f"xref\n0 {len(offsets)}\n0000000000 65535 f \n".encode("ascii"))
-    for off in offsets[1:]:
-        out.extend(f"{off:010d} 00000 n \n".encode("ascii"))
-    out.extend(
-        f"trailer << /Size {len(offsets)} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode("ascii")
+
+class BulkFulfillRequest(BaseModel):
+    scanned_items: list[ScannedItem] = Field(min_length=1, max_length=500)
+    moved_on: date = Field(default=date(2026, 12, 10))
+
+
+@router.post("/orders/{order_id}/fulfill")
+def fulfill_order(order_id: str, body: BulkFulfillRequest, response: Response):
+    with db_session() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        order = conn.execute("SELECT status,invoice_id FROM orders WHERE order_id=?", (order_id,)).fetchone()
+        if not order:
+            raise HTTPException(404, "Không tìm thấy đơn hàng.")
+        if order["status"] == "fulfilled" and order["invoice_id"] == invoice_for_order(order_id):
+            response.status_code = 409
+            return dict(status="already_fulfilled", code="ORDER_ALREADY_FULFILLED", invoice_id=order["invoice_id"])
+        required = {row[0] for row in conn.execute("SELECT sku FROM order_items WHERE order_id=?", (order_id,))}
+        shipped = {row[0] for row in conn.execute(
+            "SELECT sku FROM stock_movements WHERE source_type='ORDER_FULFILL' AND source_id=? "
+            "UNION SELECT sku FROM extra_stock_movements WHERE source_type='ORDER_FULFILL' AND source_id=?",
+            (order_id, order_id),
+        )}
+        selected = {item.sku.strip().upper() for item in body.scanned_items}
+        if len(selected) != len(body.scanned_items) or selected != required - shipped:
+            raise HTTPException(422, "Cần quét đúng một lần mỗi SKU chưa xuất.")
+        updates = []
+        for item in body.scanned_items:
+            payload = FulfillRequest(barcode_or_sku=item.sku, quantity=item.qty, order_id=order_id, moved_on=body.moved_on.isoformat())
+            result = fulfill_sku(conn, payload, body.moved_on, response)
+            updates.append({key: result[key] for key in ("sku", "stock_before", "stock_after")})
+        if not result["invoice_id"]:
+            raise HTTPException(422, "Đơn hàng chưa xuất đủ.")
+        invoice_id = result["invoice_id"]
+        return dict(status="fulfilled", order_id=order_id, stock_updates=updates,
+                    invoice=dict(invoice_id=invoice_id, total_vnd=result["invoice_total_vnd"], pdf_url="/api/invoices/" + quote(invoice_id, safe="") + "/pdf"))
+
+
+
+def build_invoice_pdf(invoice_id, bill, order_id, items, demo):
+    script_root = Path(__file__).resolve().parents[3]
+    fonts = (
+        script_root / "node_modules/dejavu-fonts-ttf/ttf/DejaVuSans.ttf",
+        Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+        Path(os.getenv("WINDIR", "C:/Windows")) / "Fonts/arial.ttf",
     )
-    return bytes(out)
+    font = next((candidate for candidate in fonts if candidate.is_file()), None)
+    if font is None:
+        raise HTTPException(503, "Máy chủ cần font DejaVu Sans hoặc Arial để xuất PDF tiếng Việt.")
+    font_name = "InvoiceSans"
+    if font_name not in pdfmetrics.getRegisteredFontNames():
+        pdfmetrics.registerFont(TTFont(font_name, str(font)))
+    output = io.BytesIO()
+    pdf = Canvas(output, pagesize=(595, 842))
+    pdf.setTitle("Hóa đơn bán hàng " + invoice_id)
+    y = 782
+    def line(value, size=11, color="#1F2937"):
+        nonlocal y
+        text = str(value).replace("\n", " ").replace("\r", " ")
+        words = text.split()
+        part = ""
+        def draw(chunk):
+            nonlocal y
+            if y < 55:
+                pdf.showPage()
+                y = 782
+            pdf.setFont(font_name, size)
+            pdf.setFillColor(HexColor(color))
+            pdf.drawString(48, y, chunk)
+            y -= size + 8
+        for word in words:
+            candidate = (part + " " + word).strip()
+            if part and pdfmetrics.stringWidth(candidate, font_name, size) > 499:
+                draw(part)
+                part = word
+            else:
+                part = candidate
+        if part:
+            draw(part)
+    line("HÓA ĐƠN BÁN HÀNG", 22)
+    if demo:
+        line("Demo — Chứng từ minh họa", 13, "#BA121F")
+    line("Mã hóa đơn: " + invoice_id)
+    if order_id:
+        line("Mã đơn hàng: " + order_id)
+    line("Khách hàng: " + bill["title"])
+    line("Hạn thanh toán: " + (bill["due_date"] or "Chờ xác nhận"))
+    for item in items:
+        line(f"{item['sku']} · {item['product_name']}")
+        line(f"Số lượng: {item['qty']}   |   Đơn giá: {item['unit_price_vnd']:,} đ   |   Thành tiền: {item['line_total_vnd']:,} đ".replace(",", "."), 10)
+    line(f"TỔNG CỘNG: {bill['amount_vnd']:,} đ".replace(",", "."), 15, "#BA121F")
+    pdf.save()
+    return output.getvalue()
 
 
+@router.get("/invoices/{invoice_id}/document")
 @router.get("/invoices/{invoice_id}/pdf")
 def get_invoice_pdf(
     invoice_id: str,
     download: bool = Query(False),
 ):
     with db_session() as conn:
-        bill = conn.execute("SELECT bill_id, title, amount_vnd, due_date FROM bills WHERE bill_id = ?", (invoice_id,)).fetchone()
-    customer = bill["title"] if bill else "Quan Ca Phe Moc (Chi Lan)"
-    total_vnd = int(bill["amount_vnd"]) if bill else 45_000_000
-    due_on = bill["due_date"] if bill and bill["due_date"] else "2026-12-15"
-    pdf_bytes = build_invoice_pdf(invoice_id, customer, total_vnd, due_on)
+        bill = conn.execute("SELECT * FROM bills WHERE bill_id = ? AND direction='receivable'", (invoice_id,)).fetchone()
+        if bill is None:
+            raise HTTPException(404, "Chưa có hóa đơn bán hàng.")
+        linked = conn.execute("SELECT order_id FROM orders WHERE invoice_id=? AND status='fulfilled' LIMIT 2", (invoice_id,)).fetchall()
+        if len(linked) > 1:
+            raise HTTPException(409, "Hóa đơn cũ đang gắn với nhiều đơn. Cần đối chiếu dữ liệu trước khi phát hành.")
+        order = linked[0] if linked else None
+        order_id = order["order_id"] if order else None
+        items = conn.execute("SELECT * FROM order_items WHERE order_id=? ORDER BY id", (order_id,)).fetchall() if order else []
+        demo = conn.execute("SELECT mode FROM ai03_schema WHERE version=1").fetchone()[0] == "demo"
+    pdf_bytes = build_invoice_pdf(invoice_id, bill, order_id, items, demo)
+    invoice_id = re.sub(r"[^a-zA-Z0-9_-]", "_", invoice_id)
     disp = "attachment" if download else "inline"
     return StreamingResponse(
         io.BytesIO(pdf_bytes),
@@ -961,12 +1036,20 @@ def get_invoice_pdf(
 # ---------------------------------------------------------------------------
 # Step 3: Idempotent Inbound OCR Payable Approval
 # ---------------------------------------------------------------------------
-class ApproveInboundRequest(BaseModel):
-    doc_id: str = Field(min_length=1, max_length=120)
+class InboundApprovalFields(BaseModel):
     supplier_name: str = Field(min_length=1, max_length=200)
     invoice_no: str = Field(min_length=1, max_length=100)
     due_on: date
     total_vnd: int = Field(gt=0, le=MAX_VND)
+
+
+class ApproveInboundRequest(InboundApprovalFields):
+    doc_id: str = Field(min_length=1, max_length=120)
+
+
+@router.post("/inbound-docs/{doc_id}/approve")
+def approve_inbound_by_path(doc_id: str, body: InboundApprovalFields, response: Response):
+    return approve_inbound_doc(ApproveInboundRequest(doc_id=doc_id, **body.model_dump()), response)
 
 
 @router.post("/inbound-docs/approve")
@@ -975,86 +1058,44 @@ def approve_inbound_doc(
     response: Response,
 ):
     response.headers["Cache-Control"] = "no-store"
-    doc_key = f"{body.doc_id}::{body.invoice_no.strip().upper()}"
-
+    supplier = body.supplier_name.strip()
+    number = body.invoice_no.strip().upper()
+    doc_key = supplier.casefold() + "::" + number
     with db_session() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         existing = conn.execute(
-            "SELECT payable_id, amount_vnd, due_on, approved_at FROM approved_inbound_docs WHERE doc_key = ? OR invoice_no = ?",
-            (doc_key, body.invoice_no.strip().upper()),
+            "SELECT payable_id, amount_vnd, due_on FROM approved_inbound_docs WHERE doc_key=? OR (invoice_no=? AND lower(supplier_name)=lower(?))",
+            (doc_key, number, supplier),
         ).fetchone()
-        if existing is not None:
-            return {
-                "status": "already_approved",
-                "payable_id": existing["payable_id"],
-                "amount_vnd": existing["amount_vnd"],
-                "due_on": existing["due_on"],
-                "message": f"Chứng từ {body.invoice_no} đã được duyệt vào {existing['payable_id']}. Chống ghi trùng 60 triệu thành công.",
-            }
-
-        matching_payable = conn.execute(
-            "SELECT bill_id, amount_vnd, due_date FROM bills WHERE direction='payable' AND amount_vnd=? AND due_date=?",
-            (body.total_vnd, body.due_on.isoformat()),
-        ).fetchone()
-
+        if existing:
+            response.status_code = 409
+            return dict(existing, status="already_approved", message="Chứng từ đã được duyệt.")
+        due = body.due_on.isoformat()
+        known_demo = number == "IN-2026-01" and conn.execute("SELECT mode FROM ai03_schema WHERE version=1").fetchone()[0] == "demo"
+        seeded = conn.execute(
+            "SELECT bill_id FROM bills WHERE bill_id='PAY-001' AND amount_vnd=? AND due_date=? "
+            "AND NOT EXISTS (SELECT 1 FROM approved_inbound_docs WHERE payable_id='PAY-001')",
+            (body.total_vnd, due),
+        ).fetchone() if known_demo else None
+        demo_id_free = known_demo and not conn.execute("SELECT 1 FROM bills WHERE bill_id='PAY-001'").fetchone()
+        payable_id = "PAY-001" if seeded or demo_id_free else "PAY-" + hashlib.sha256(doc_key.encode()).hexdigest()[:20].upper()
         now = now_vn_iso()
-        if matching_payable is not None:
-            payable_id = matching_payable["bill_id"]
+        if not seeded:
             conn.execute(
-                "UPDATE bills SET title = ? WHERE bill_id = ?",
-                (f"{body.supplier_name.strip()} ({body.invoice_no.strip()})", payable_id),
+                "INSERT INTO bills (bill_id, title, direction, amount_vnd, due_date, status, created_at) "
+                "VALUES (?, ?, 'payable', ?, ?, 'unpaid', ?)",
+                (payable_id, f"{supplier} ({number})", body.total_vnd, due, now),
             )
-            conn.execute(
-                """
-                INSERT INTO approved_inbound_docs (doc_key, payable_id, invoice_no, supplier_name, amount_vnd, due_on, approved_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                """,
-                (doc_key, payable_id, body.invoice_no.strip().upper(), body.supplier_name.strip(), body.total_vnd, body.due_on.isoformat(), now),
-            )
-            return {
-                "status": "approved",
-                "payable_id": payable_id,
-                "amount_vnd": body.total_vnd,
-                "due_on": body.due_on.isoformat(),
-                "message": f"Đã duyệt chứng từ {body.invoice_no} và đồng bộ vào khoản phải trả {payable_id} (đúng 1 lần, không trùng lặp).",
-            }
-
-        payable_id = f"PAYABLE-{body.invoice_no.strip().upper()}"
-        try:
-            conn.execute(
-                """
-                INSERT INTO bills (bill_id, title, direction, amount_vnd, due_date, status, created_at)
-                VALUES (?, ?, 'payable', ?, ?, 'unpaid', ?)
-                """,
-                (payable_id, f"{body.supplier_name.strip()} ({body.invoice_no.strip()})", body.total_vnd, body.due_on.isoformat(), now),
-            )
-        except sqlite3.IntegrityError:
-            return {
-                "status": "already_approved",
-                "payable_id": payable_id,
-                "amount_vnd": body.total_vnd,
-                "due_on": body.due_on.isoformat(),
-                "message": f"Khoản phải trả {payable_id} đã tồn tại. Không ghi trùng.",
-            }
-
         conn.execute(
-            """
-            INSERT INTO approved_inbound_docs (doc_key, payable_id, invoice_no, supplier_name, amount_vnd, due_on, approved_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            (doc_key, payable_id, body.invoice_no.strip().upper(), body.supplier_name.strip(), body.total_vnd, body.due_on.isoformat(), now),
+            "INSERT INTO approved_inbound_docs (doc_key,payable_id,invoice_no,supplier_name,amount_vnd,due_on,approved_at) VALUES (?,?,?,?,?,?,?)",
+            (doc_key, payable_id, number, supplier, body.total_vnd, due, now),
         )
-        return {
-            "status": "approved",
-            "payable_id": payable_id,
-            "amount_vnd": body.total_vnd,
-            "due_on": body.due_on.isoformat(),
-            "message": f"Đã duyệt chứng từ và tạo khoản phải trả {payable_id} ({body.total_vnd:,} đ, hạn {body.due_on.isoformat()}).",
-        }
+        return dict(status="approved", payable_id=payable_id, amount_vnd=body.total_vnd, due_on=due,
+                    message="Đã ghi nhận khoản phải trả.")
 
 
 @router.get("/inbound-docs/sample/IN-2026-01.pdf")
 def get_sample_inbound_pdf():
-    from pathlib import Path
     sample_path = Path(__file__).resolve().parents[3] / "fixtures" / "ai02" / "IN-2026-01.pdf"
     if not sample_path.exists():
         raise HTTPException(404, "Không tìm thấy tệp mẫu IN-2026-01.pdf.")
@@ -1090,6 +1131,7 @@ def create_payment_request(
 ):
     response.headers["Cache-Control"] = "no-store"
     with db_session() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         bill = conn.execute(
             "SELECT bill_id, amount_vnd, status, direction FROM bills WHERE bill_id = ?",
             (body.invoice_id,),
@@ -1153,8 +1195,17 @@ def payment_webhook(
             result = "amount_mismatch"
         else:
             result = "recorded"
+            remaining = conn.execute(
+                "SELECT b.amount_vnd - COALESCE(SUM(e.amount_vnd),0) FROM bills b "
+                "LEFT JOIN payment_events e ON e.invoice_id=b.bill_id AND e.result='recorded' "
+                "WHERE b.bill_id=? AND b.direction='receivable' AND b.status='unpaid' GROUP BY b.bill_id",
+                (req["invoice_id"],),
+            ).fetchone()
+            if remaining is None or event.amount_vnd > remaining[0]:
+                result = "amount_mismatch"
 
-        rec_date = event.recorded_on or "2026-12-11"
+        clock = conn.execute("SELECT as_of FROM workspace_demo_clock WHERE id=1").fetchone()
+        rec_date = event.recorded_on or (clock[0] if clock else "2026-12-11")
         conn.execute(
             """
             INSERT INTO payment_events (transaction_id, reference, amount_vnd, result, invoice_id, recorded_on, created_at)
@@ -1181,69 +1232,64 @@ def payment_webhook(
     return {"result": result, "transaction_id": event.transaction_id}
 
 
+@router.post("/demo/payments/simulate", dependencies=[Depends(require_local_demo)])
+def simulate_payment(event: WebhookEvent, response: Response):
+    result = payment_webhook(event, response)
+    with db_session() as conn:
+        previous = conn.execute("SELECT result FROM payment_events WHERE transaction_id=?", (event.transaction_id,)).fetchone()
+    replay = result["result"] == "duplicate"
+    outcome = previous[0] if replay and previous else result["result"]
+    return dict(transaction_id=event.transaction_id, idempotent_replay=replay,
+                result={"recorded": "matched", "amount_mismatch": "needs_reconciliation"}.get(outcome, outcome),
+                reason="AMOUNT_MISMATCH" if outcome == "amount_mismatch" else None,
+                ledger_rows_for_tx=int(outcome == "recorded"))
+
+
 # ---------------------------------------------------------------------------
 # Operations Report Export: operations.xlsx
 # ---------------------------------------------------------------------------
-@router.get("/reports/operations.xlsx")
-def export_operations_xlsx(
-    as_of: str = Query("2026-12-10"),
-):
+@router.get("/reports/operations")
+def operations_report(as_of: date = Query(date(2026, 12, 10))):
     from .ai03 import calculate
 
-    with db_session() as _conn:
-        pass
-    anchor = date.fromisoformat(as_of)
-    cf = calculate(anchor, None, 0)
-
-    receivable = sum(max(0, i["total_vnd"] - i["received_vnd"]) for i in cf["invoices"])
-    payable = sum(p["amount_vnd"] for p in cf["payables"] if p["status"] == "open")
-
-    summary_rows = [
-        ["CashFlow Guard AI - Bao cao Van hanh & Dong tien", "", ""],
-        ["Ngay moc du bao", cf["as_of"], ""],
-        ["Che do du lieu", cf["data_mode"], ""],
-        ["", "", ""],
-        ["Chi so KPI", "Gia tri (VND)", "Ghi chu"],
-        ["Tien mat thuc te", cf["balance_vnd"], "So du tai khoan hien tai"],
-        ["Phai thu con lai", receivable, f"{len(cf['invoices'])} hoa don ban ra"],
-        ["Phai tra chua thanh toan", payable, f"{len(cf['payables'])} hoa don dau vao"],
-        ["Day dong tien 7 ngay (Co so)", cf["minimum_vnd"], f"Ngay {cf['minimum_on']}"],
-    ]
-
-    forecast_rows = [["Ngay", "So du du bao co so (VND)"]] + [
-        [pt["date"], pt["balance_vnd"]] for pt in cf["forecast"]
-    ]
-
-    bills_rows = [["Ma chung tu", "Loai", "Doi tac / Mo ta", "Tong tien (VND)", "Da nhan (VND)", "Han thanh toan", "Trang thai"]]
-    for i in cf["invoices"]:
-        bills_rows.append([i["invoice_id"], "Phai thu", i["customer_id"], i["total_vnd"], i["received_vnd"], i["due_on"], "Con no" if i["received_vnd"] < i["total_vnd"] else "Da thu du"])
-    for p in cf["payables"]:
-        bills_rows.append([p["payable_id"], "Phai tra", p["description"], p["amount_vnd"], 0, p["due_on"], "Chua tra" if p["status"] == "open" else "Da tra"])
-
-    promise_rows = [["Ma loi hen", "Hoa don", "So tien (VND)", "Ngay hen", "Trang thai"]]
-    for pr in cf["promises"]:
-        promise_rows.append([pr["promise_id"], pr["invoice_id"], pr["amount_vnd"], pr["expected_on"], pr["status"]])
-    for pp in cf.get("pending_promises", []):
-        promise_rows.append([pp["promise_id"], pp["bill_id"], pp["amount_vnd"], "Chua xac dinh", "pending_review"])
-
-    stock_rows = [["SKU", "Ton kho", "Diem dat hang (ROP)", "De xuat nhap", "Chi phi uoc tinh (VND)", "Giai thich cong thuc"]]
-    for item in cf.get("items", []):
-        stock_rows.append([item["sku"], item["stock"], item["reorder_point"], item["order_qty"], item["cost_vnd"], item["formula_explain"]])
-
-    ledger_rows = [["Ngay ghi so", "Ma giao dich", "Hoa don", "Huong", "So tien (VND)"]]
-    for l in cf.get("ledger", []):
-        ledger_rows.append([l["recorded_on"], l["source_txn_id"], l.get("invoice_id") or "", l["direction"], l["amount_vnd"]])
-
-    xlsx_bytes = build_xlsx_bytes(
-        [
-            ("TongQuanKPI", summary_rows),
-            ("DuBao7Ngay", forecast_rows),
-            ("CongNo", bills_rows),
-            ("LoiHenAI", promise_rows),
-            ("TonKhoROP", stock_rows),
-            ("SoQuyQR", ledger_rows),
+    with db_session() as conn:
+        catalog = get_catalog(conn)
+        cf = calculate(as_of, None, 0)
+        invoices = cf["invoices"]
+        summary = [
+            ["Chỉ tiêu", "Giá trị (VNĐ / Đơn vị)"],
+            ["Ngày mốc", as_of.isoformat()],
+            ["Doanh thu", sum(item["total_vnd"] for item in invoices)],
+            ["Đã thu", sum(item["received_vnd"] for item in invoices)],
+            ["Phải thu", sum(max(0, item["total_vnd"] - item["received_vnd"]) for item in invoices)],
+            ["Phải trả", sum(item["amount_vnd"] for item in cf["payables"] if item["status"] == "open")],
+            ["Tiền mặt", cf["balance_vnd"]],
+            ["Đáy dòng tiền 7 ngày", cf["minimum_vnd"]],
         ]
-    )
+        bills = [["order_id", "invoice_id", "customer", "issued_on", "total_vnd", "paid_vnd", "remaining_vnd"]]
+        for invoice in invoices:
+            source = conn.execute(
+                "SELECT o.order_id, b.created_at, (SELECT MAX(m.moved_on) FROM stock_movements m WHERE m.source_id=o.order_id AND m.source_type='ORDER_FULFILL') AS issued_on "
+                "FROM bills b LEFT JOIN orders o ON o.invoice_id=b.bill_id AND o.status='fulfilled' WHERE b.bill_id=? ORDER BY o.created_at LIMIT 1",
+                (invoice["invoice_id"],),
+            ).fetchone()
+            bills.append([source["order_id"] or "", invoice["invoice_id"], invoice["customer_id"],
+                          (source["issued_on"] or source["created_at"])[:10], invoice["total_vnd"],
+                          invoice["received_vnd"], max(0, invoice["total_vnd"] - invoice["received_vnd"])])
+        stock = [["sku", "name", "stock_qty", "reorder_point", "recommended_order_qty", "status"]]
+        for item in cf["items"]:
+            sku = item["sku"]
+            stock.append([sku, catalog.get(sku, {}).get("name", sku), item["stock"], item["reorder_point"],
+                          item["order_qty"], "Cần nhập" if item["order_qty"] else "Ổn định"])
+    return {"as_of": as_of.isoformat(), "sheets": [
+        {"name": "TongHop", "rows": summary}, {"name": "CongNoBanHang", "rows": bills}, {"name": "TonKhoCanhBao", "rows": stock},
+    ]}
+
+
+@router.get("/reports/operations.xlsx")
+def export_operations_xlsx(as_of: date = Query(date(2026, 12, 10))):
+    report = operations_report(as_of)
+    xlsx_bytes = build_xlsx_bytes([(sheet["name"], sheet["rows"]) for sheet in report["sheets"]])
     return StreamingResponse(
         io.BytesIO(xlsx_bytes),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

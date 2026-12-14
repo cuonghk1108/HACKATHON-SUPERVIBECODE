@@ -40,7 +40,7 @@ export type PaymentPromise = {
   expected_on: string;
   evidence: string;
   version: number;
-  status: "draft" | "approved" | "superseded" | "completed";
+  status: "draft" | "approved" | "superseded" | "completed" | "received";
 };
 export type PendingPromise = {
   promise_id: string;
@@ -68,7 +68,7 @@ export type PaymentRequest = {
   invoice_id: string;
   amount_vnd: number;
   reference: string;
-  status: "pending" | "paid" | "needs_review";
+  status: "pending" | "paid" | "needs_review" | "needs_reconciliation";
 };
 export type ForecastPoint = { date: string; balance_vnd: number };
 export type StockMetricItem = {
@@ -171,6 +171,7 @@ export type ExcelPreviewResponse = {
 };
 
 export type ExcelCommitResponse = {
+  http_status?: number;
   status: "committed" | "duplicate";
   message: string;
   order_id: string;
@@ -207,16 +208,19 @@ export type InventoryProduct = {
   target_stock: number;
   stock: number;
   ord001_fulfilled_qty: number;
+  order_fulfilled_qty?: number;
+  order_qty?: number;
   in_ai03: boolean;
 };
 
 export type FulfillResponse = {
-  status: "fulfilled" | "already_fulfilled";
+  http_status?: number;
+  status: "partial" | "fulfilled" | "already_fulfilled";
   sku: string;
   barcode: string;
   product_name: string;
   order_id: string;
-  invoice_id: string;
+  invoice_id: string | null;
   invoice_total_vnd: number;
   quantity: number;
   stock_before: number;
@@ -250,6 +254,7 @@ export type InvoiceDraft = {
 };
 
 export type ApproveInboundResponse = {
+  http_status?: number;
   status: "approved" | "already_approved";
   payable_id: string;
   amount_vnd: number;
@@ -259,7 +264,7 @@ export type ApproveInboundResponse = {
 
 export class ApiError extends Error {}
 
-async function call<T>(method: "GET" | "POST" | "PATCH", path: string, body?: unknown): Promise<T> {
+async function call<T>(method: "GET" | "POST" | "PATCH", path: string, body?: unknown, handledConflict?: string): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`${API_BASE}/api${path}`, {
@@ -269,13 +274,13 @@ async function call<T>(method: "GET" | "POST" | "PATCH", path: string, body?: un
       cache: "no-store",
     });
   } catch {
-    throw new ApiError("Không kết nối được máy chủ Backend (127.0.0.1:8000). Kiểm tra FastAPI rồi thử lại.");
+    throw new ApiError("Không kết nối được API của ứng dụng. Kiểm tra máy chủ và thử lại.");
   }
-  if (!res.ok) {
-    const detail = await res.json().then((j) => (typeof j?.detail === "string" ? j.detail : ""), () => "");
-    throw new ApiError(detail || `Máy chủ trả lỗi HTTP ${res.status}.`);
+  const data = await res.json().catch(() => null);
+  if (!res.ok && !(res.status === 409 && handledConflict && data?.status === handledConflict)) {
+    throw new ApiError(typeof data?.detail === "string" ? data.detail : `Máy chủ trả lỗi HTTP ${res.status}.`);
   }
-  return res.json();
+  return handledConflict ? { ...data, http_status: res.status } : data;
 }
 
 export const getHealth = (): Promise<SystemHealth> => call("GET", "/health");
@@ -311,7 +316,7 @@ export const approveInboundDoc = (payload: {
   invoice_no: string;
   due_on: string;
   total_vnd: number;
-}): Promise<ApproveInboundResponse> => call("POST", "/inbound-docs/approve", payload);
+}): Promise<ApproveInboundResponse> => call("POST", "/inbound-docs/approve", payload, "already_approved");
 
 export async function previewExcelOrder(file: File): Promise<ExcelPreviewResponse> {
   const form = new FormData();
@@ -346,25 +351,34 @@ export async function commitExcelOrder(file: File): Promise<ExcelCommitResponse>
   } catch {
     throw new ApiError("Không kết nối được dịch vụ lưu đơn hàng Backend.");
   }
-  if (!res.ok) {
-    const err = await res.json().catch(() => null);
-    throw new ApiError(typeof err?.detail === "string" ? err.detail : `Không thể ghi nhận đơn hàng (${res.status}).`);
+  const data = await res.json().catch(() => null);
+  if (!res.ok && !(res.status === 409 && data?.status === "duplicate")) {
+    throw new ApiError(typeof data?.detail === "string" ? data.detail : `Không thể ghi nhận đơn hàng (${res.status}).`);
   }
-  return res.json();
+  return { ...data, http_status: res.status };
 }
 
 export const getOrders = (): Promise<{ orders: OrderRecord[]; batches: Array<{ file_hash: string; filename: string; order_id: string; total_vnd: number; created_at: string }> }> =>
   call("GET", "/orders");
 
-export const getInventoryProducts = (asOf?: string): Promise<{ as_of: string; products: InventoryProduct[] }> =>
-  call("GET", `/inventory/products${asOf ? `?as_of=${encodeURIComponent(asOf)}` : ""}`);
+export const getInventoryProducts = (asOf?: string, orderId?: string): Promise<{ as_of: string; products: InventoryProduct[] }> => {
+  const query = new URLSearchParams();
+  if (asOf) query.set("as_of", asOf);
+  if (orderId) query.set("order_id", orderId);
+  return call("GET", "/inventory/products?" + query);
+};
 
 export const fulfillByBarcode = (payload: {
   barcode_or_sku: string;
   quantity: number;
   order_id?: string;
   moved_on?: string;
-}): Promise<FulfillResponse> => call("POST", "/inventory/fulfill", payload);
+}): Promise<FulfillResponse> => call("POST", "/inventory/fulfill", payload, "already_fulfilled");
+
+export const savePendingPromise = (invoiceId: string, amount: number, evidence: string) =>
+  call<{ promise_id: string }>("POST", "/bills/" + encodeURIComponent(invoiceId) + "/promises", {
+    amount_vnd: amount, due_date: null, source_message: evidence,
+  });
 
 export async function confirmPromise(req: ConfirmRequest): Promise<PaymentPromise> {
   if (USE_MOCKS) return mock.confirm(req);
@@ -399,6 +413,9 @@ export type DemoPreset = "demo" | "cash_only" | "watch" | "ok" | "s01_start" | "
 
 export const resetDemo = (preset: DemoPreset = "demo"): Promise<{ ok: boolean; preset?: string }> =>
   USE_MOCKS ? (mock.reset() as Promise<{ ok: boolean }>) : call("POST", "/demo/reset", { preset });
+
+export const setDemoClock = (asOf: string): Promise<{ as_of: string }> =>
+  USE_MOCKS ? Promise.resolve({ as_of: asOf }) : call("POST", "/demo/clock", { as_of: asOf });
 
 export const getInvoicePdfUrl = (invoiceId: string, download = false) =>
   `${API_BASE}/api/invoices/${encodeURIComponent(invoiceId)}/pdf${download ? "?download=true" : ""}`;

@@ -1,14 +1,16 @@
-"""AI02 drafts for FE review. The caller owns invoice lookups and all writes."""
+"""AI02 evidence-based drafts, staged for explicit review when requested."""
 import asyncio
 from datetime import timedelta, timezone
 from hashlib import sha256
 from time import perf_counter
 from typing import Literal
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile
 from pydantic import AwareDatetime, BaseModel, Field
 
 from ..services.ai_extract import Draft, extract_promises
+from ..database import connect
 from ..services.ai_gateway import ManualReview
 from ..services.ocr_inbound import MAX_UPLOAD, Invoice, prepare_document, read_invoice
 from ..services.pii_filter import sanitize_pii
@@ -27,6 +29,7 @@ class PromiseInput(PreviewInput):
     sent_at: AwareDatetime | None = None
     invoice_id: str | None = Field(default=None, min_length=1, max_length=100)
     remaining_vnd: int | None = Field(default=None, ge=0, le=9_007_199_254_740_991, strict=True)
+    auto_save: bool = False
 
 
 class Context(BaseModel):
@@ -53,6 +56,33 @@ class ExtractResponse(PreviewOutput):
     error: Problem | None
 
 
+def store_review_drafts(invoice_id: str, drafts: list[Draft]) -> None:
+    connection = connect()
+    try:
+        with connection:
+            connection.execute("BEGIN IMMEDIATE")
+            bill = connection.execute(
+                "SELECT amount_vnd FROM bills WHERE bill_id=? AND direction='receivable' AND status='unpaid'",
+                (invoice_id,),
+            ).fetchone()
+            if bill is None or sum(item.amount_vnd for item in drafts) > bill["amount_vnd"]:
+                raise HTTPException(422, "Cần hóa đơn và dư nợ phù hợp để lưu lời hẹn.")
+            for item in drafts:
+                due = item.expected_on.isoformat() if item.expected_on else None
+                seen = connection.execute(
+                    "SELECT 1 FROM promises WHERE bill_id=? AND amount_vnd=? AND due_date IS ?",
+                    (invoice_id, item.amount_vnd, due),
+                ).fetchone()
+                if not seen:
+                    connection.execute(
+                        "INSERT INTO promises (promise_id,bill_id,amount_vnd,due_date,status,source_message,created_at) "
+                        "VALUES (?,?,?,?,'pending_review',?,CURRENT_TIMESTAMP)",
+                        ("PROM-" + uuid4().hex[:12].upper(), invoice_id, item.amount_vnd, due, item.evidence),
+                    )
+    finally:
+        connection.close()
+
+
 @router.post("/promises/extract", response_model=ExtractResponse)
 async def promises(
     payload: PromiseInput,
@@ -67,6 +97,8 @@ async def promises(
             masked["sanitized_message"], context.sent_at.astimezone(VIETNAM).date(),
             context.remaining_vnd, context.invoice_id,
         )
+        if payload.auto_save and drafts:
+            await asyncio.to_thread(store_review_drafts, context.invoice_id, drafts)
         return ExtractResponse(**masked, ai_mode=mode, promises=drafts, warnings=warnings, error=None)
     except ManualReview as exc:
         return ExtractResponse(**masked, ai_mode="manual", promises=[], warnings=[],

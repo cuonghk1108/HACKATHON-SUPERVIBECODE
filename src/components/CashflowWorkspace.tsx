@@ -8,6 +8,7 @@ import {
   getHealth,
   remaining,
   resetDemo,
+  setDemoClock,
   runScenario,
   type Cashflow,
   type DemoPreset,
@@ -211,11 +212,16 @@ export function CashflowWorkspace({ initialStep = 4 }: { initialStep?: StepId })
     };
   }, [whatIfActive, effectivePromiseId, delayDays, cf, updateQaCheck]);
 
-  function handleToggleDate() {
+  async function handleToggleDate() {
     const nextDate = asOf === "2026-12-10" ? "2026-12-11" : "2026-12-10";
-    setAsOf(nextDate);
-    setWhatIfActive(false);
-    notify("info", `Đã chuyển mốc dự báo sang ${dmy(nextDate)}`, "KPI, tồn kho và dự báo 7 ngày đang đồng bộ lại từ Backend.");
+    try {
+      const clock = await setDemoClock(nextDate);
+      setAsOf(clock.as_of);
+      setWhatIfActive(false);
+      notify("info", `Đã chuyển mốc dự báo sang ${dmy(clock.as_of)}`);
+    } catch (error) {
+      notify("warning", "Chưa đổi được đồng hồ demo", (error as Error).message);
+    }
   }
 
   async function handleReset(preset: DemoPreset) {
@@ -580,7 +586,11 @@ export function CashflowWorkspace({ initialStep = 4 }: { initialStep?: StepId })
         checks={qaChecks}
         asOf={asOf}
         onUpdateCheck={updateQaCheck}
-        onAfterQaRun={refreshAll}
+        onAfterQaRun={async (day) => {
+          setAsOf(day);
+          setWhatIfActive(false);
+          await Promise.all([refreshCashflow(day), refreshHealth()]);
+        }}
       />
     </AppShell>
   );

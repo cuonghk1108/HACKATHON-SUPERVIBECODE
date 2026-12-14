@@ -61,6 +61,7 @@ const STATUS_META: Record<PaymentRequest["status"], { label: string; cls: string
   pending: { label: "Chờ thanh toán", cls: "bg-[#FFF5F5] text-[#A90F16]" },
   paid: { label: "Đã ghi sổ (Paid)", cls: "bg-[#F0FDF4] text-[#16A34A]" },
   needs_review: { label: "Chờ đối soát (Sai tiền)", cls: "bg-[#FEF2F2] text-[#DC2626]" },
+  needs_reconciliation: { label: "Chờ đối soát (Sai tiền)", cls: "bg-[#FEF2F2] text-[#DC2626]" },
 };
 
 export function QrReconcilePanel({ cf, asOf, bankAccount, onMutated, onQaUpdate }: QrReconcilePanelProps) {
@@ -91,7 +92,7 @@ export function QrReconcilePanel({ cf, asOf, bankAccount, onMutated, onQaUpdate 
   }, []);
 
   const activeQr = cf.payment_requests[0] ?? null;
-  const reviewQueue = cf.payment_requests.filter((r) => r.status === "needs_review");
+  const reviewQueue = cf.payment_requests.filter((r) => r.status === "needs_review" || r.status === "needs_reconciliation");
 
   const effectiveAmount = activeQr?.amount_vnd ?? amount;
   const effectiveRef = activeQr?.reference ?? "DEMO-QR-001";

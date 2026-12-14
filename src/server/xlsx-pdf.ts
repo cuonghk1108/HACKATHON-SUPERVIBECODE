@@ -5,6 +5,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
+import fontkit from "@pdf-lib/fontkit";
+import { PDFDocument, rgb } from "pdf-lib";
 
 // ---------------------------------------------------------------------------
 // CRC32 table for ZIP generation
@@ -294,15 +296,20 @@ export function parseXlsxBuffer(buf: Buffer): { sheetName: string; rows: Array<{
     }
   }
 
-  let sheetName = "Orders";
-  const wbBuf = files.get("xl/workbook.xml");
-  if (wbBuf) {
-    const m = /<sheet\b[^>]*\bname="([^"]+)"/i.exec(wbBuf.toString("utf8"));
-    if (m?.[1]) sheetName = xmlUnescape(m[1]);
-  }
-
-  const sheetKey = [...files.keys()].sort().find((k) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(k));
-  if (!sheetKey) {
+  const book = files.get("xl/workbook.xml")?.toString("utf8") || "";
+  const sheets = [...book.matchAll(/<sheet\b[^>]*>/gi)];
+  const orderIndex = Math.max(0, sheets.findIndex(([tag]) => /\bname="Orders"/i.test(tag)));
+  const selected = sheets[orderIndex]?.[0] || "";
+  const sheetName = xmlUnescape(/\bname="([^"]+)"/i.exec(selected)?.[1] || "Orders");
+  const relId = /\br:id="([^"]+)"/.exec(selected)?.[1];
+  const relations = files.get("xl/_rels/workbook.xml.rels")?.toString("utf8") || "";
+  const relation = relId && [...relations.matchAll(/<Relationship\b[^>]*>/g)]
+    .find(([tag]) => /\bId="([^"]+)"/.exec(tag)?.[1] === relId)?.[0];
+  const target = relation ? /\bTarget="([^"]+)"/.exec(relation)?.[1] : "";
+  const sheetKey = target
+    ? (target.startsWith("/") ? target.slice(1) : path.posix.normalize("xl/" + target))
+    : "xl/worksheets/sheet" + (orderIndex + 1) + ".xml";
+  if (!files.has(sheetKey)) {
     throw new Error("Không tìm thấy trang tính (worksheet) trong tệp Excel.");
   }
 
@@ -372,26 +379,6 @@ export function parseXlsxBuffer(buf: Buffer): { sheetName: string; rows: Array<{
 // ---------------------------------------------------------------------------
 // Pure PDF 1.4 Generator & Basic PDF Text Extractor
 // ---------------------------------------------------------------------------
-const VI_ASCII_FROM =
-  "àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ" +
-  "ÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄÌÍỊỈĨÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮỲÝỴỶỸĐ";
-const VI_ASCII_TO =
-  "aaaaaaaaaaaaaaaaaeeeeeeeeeeeiiiiiooooooooooooooooouuuuuuuuuuuyyyyyd" +
-  "AAAAAAAAAAAAAAAAAEEEEEEEEEEEIIIIIOOOOOOOOOOOOOOOOOUUUUUUUUUUUYYYYYD";
-
-function toPdfAscii(text: string): string {
-  let out = "";
-  for (const ch of text) {
-    const idx = VI_ASCII_FROM.indexOf(ch);
-    out += idx >= 0 ? VI_ASCII_TO[idx] : ch;
-  }
-  return out
-    .replace(/[^\x20-\x7e]/g, " ")
-    .replace(/\\/g, "\\\\")
-    .replace(/\(/g, "\\(")
-    .replace(/\)/g, "\\)");
-}
-
 function buildSimplePdf(streamLines: string[]): Buffer {
   const streamBuf = Buffer.from(streamLines.join("\n"), "latin1");
   const objects: Buffer[] = [
@@ -432,25 +419,67 @@ function buildSimplePdf(streamLines: string[]): Buffer {
   return Buffer.concat(parts);
 }
 
-export function buildInvoicePdfBuffer(invoiceId: string, customer: string, totalVnd: number, dueOn: string): Buffer {
-  const formattedTotal = totalVnd.toLocaleString("vi-VN").replace(/,/g, ".");
-  const lines = [
-    "BT /F2 18 Tf 48 770 Td (CASHFLOW GUARD AI - HOA DON BAN HANG) Tj ET",
-    "BT /F1 10 Tf 48 748 Td (He thong quan tri van hanh & tai chinh doanh nghiep SME) Tj ET",
-    "0.84 0.10 0.13 RG 1.5 w 48 736 m 547 736 l S 0 0 0 RG",
-    `BT /F2 12 Tf 48 710 Td (Ma hoa don: ${toPdfAscii(invoiceId)}) Tj ET`,
-    `BT /F1 11 Tf 48 692 Td (Khach hang: ${toPdfAscii(customer)}) Tj ET`,
-    `BT /F1 11 Tf 48 674 Td (Ma don hang: ORD-001   |   Ngay lap: 10/12/2026   |   Han thanh toan: ${toPdfAscii(dueOn || "15/12/2026")}) Tj ET`,
-    "1.00 0.96 0.96 rg 48 634 499 24 re f 0 0 0 rg",
-    "BT /F2 10 Tf 56 642 Td (SKU) Tj 130 0 Td (San pham) Tj 170 0 Td (SL) Tj 55 0 Td (Don gia) Tj 80 0 Td (Thanh tien) Tj ET",
-    "BT /F1 10 Tf 56 612 Td (COF001) Tj 130 0 Td (Ca phe Robusta rang moc) Tj 170 0 Td (15) Tj 55 0 Td (1.200.000 d) Tj 80 0 Td (18.000.000 d) Tj ET",
-    "BT /F1 10 Tf 56 592 Td (MIL001) Tj 130 0 Td (Sua dac chuyen pha che) Tj 170 0 Td (25) Tj 55 0 Td (1.080.000 d) Tj 80 0 Td (27.000.000 d) Tj ET",
-    "0.85 0.86 0.88 RG 0.8 w 48 576 m 547 576 l S 0 0 0 RG",
-    `BT /F2 13 Tf 310 550 Td (TONG CONG: ${formattedTotal} VND) Tj ET`,
-    "BT /F1 10 Tf 48 510 Td (Thong tin chuyen khoan QR: Ma doi soat DEMO-QR-001 | Tai khoan CashFlow Guard SME) Tj ET",
-    "BT /F1 9 Tf 48 488 Td (Chung tu duoc dong bo tu dong tu buoc xuat kho Barcode - Khong chinh sua thu cong.) Tj ET",
-  ];
-  return buildSimplePdf(lines);
+type InvoicePdfData = {
+  invoiceId: string;
+  orderId?: string;
+  customer: string;
+  issuedOn: string;
+  dueOn: string;
+  totalVnd: number;
+  demo: boolean;
+  items: Array<{ sku: string; product_name: string; qty: number; unit_price_vnd: number; line_total_vnd: number }>;
+};
+
+export async function buildInvoicePdfBuffer(invoice: InvoicePdfData): Promise<Buffer> {
+  const pdf = await PDFDocument.create();
+  pdf.registerFontkit(fontkit);
+  const fontFile = path.join(process.cwd(), "node_modules", "dejavu-fonts-ttf", "ttf", "DejaVuSans.ttf");
+  const font = await pdf.embedFont(fs.readFileSync(/* turbopackIgnore: true */ fontFile), { subset: true });
+  const glyphs = new Set(font.getCharacterSet());
+  const red = rgb(0.73, 0.07, 0.12);
+  const black = rgb(0.12, 0.15, 0.20);
+  const money = (value: number) => value.toLocaleString("vi-VN") + " đ";
+  let page = pdf.addPage([595, 842]);
+  let y = 782;
+  function line(value: string, size = 11, color = black) {
+    const text = Array.from(value.normalize("NFC").replace(/[\r\n\t]/g, " "))
+      .map((character) => glyphs.has(character.codePointAt(0)!) ? character : "?").join("");
+    const maxWidth = 499;
+    let part = "";
+    const draw = (chunk: string) => {
+      if (y < 55) {
+        page = pdf.addPage([595, 842]);
+        y = 782;
+      }
+      page.drawText(chunk, { x: 48, y, size, font, color });
+      y -= size + 8;
+    };
+    for (const character of text) {
+      if (part && font.widthOfTextAtSize(part + character, size) > maxWidth) {
+        draw(part);
+        part = "";
+      }
+      part += character;
+    }
+    if (part) draw(part);
+  }
+  pdf.setTitle("Hóa đơn bán hàng " + invoice.invoiceId);
+  line("HÓA ĐƠN BÁN HÀNG", 22);
+  if (invoice.demo) line("Demo — Chứng từ minh họa", 13, red);
+  line("Mã hóa đơn: " + invoice.invoiceId);
+  if (invoice.orderId) line("Mã đơn hàng: " + invoice.orderId);
+  line("Khách hàng: " + invoice.customer);
+  line("Ngày lập: " + invoice.issuedOn + "   |   Hạn thanh toán: " + invoice.dueOn);
+  y -= 12;
+  line("Chi tiết hàng hóa", 13, red);
+  for (const item of invoice.items) {
+    line(item.sku + " · " + item.product_name);
+    line("Số lượng: " + item.qty + "   |   Đơn giá: " + money(item.unit_price_vnd) + "   |   Thành tiền: " + money(item.line_total_vnd), 10);
+  }
+  y -= 12;
+  line("TỔNG CỘNG: " + money(invoice.totalVnd), 15, red);
+  // Keep the document title and embedded ToUnicode map available to PDF readers.
+  return Buffer.from(await pdf.save({ useObjectStreams: false }));
 }
 
 export function buildSampleInboundPdfBuffer(): Buffer {

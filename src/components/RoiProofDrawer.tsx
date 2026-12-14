@@ -12,7 +12,7 @@ type RoiProofDrawerProps = {
   checks: QaCheckItem[];
   asOf: string;
   onUpdateCheck: (id: QaScenarioId, status: "pass" | "fail", detail: string) => void;
-  onAfterQaRun?: () => Promise<void>;
+  onAfterQaRun?: (asOf: string) => Promise<void>;
 };
 
 export function RoiProofDrawer({ open, onClose, checks, asOf, onUpdateCheck, onAfterQaRun }: RoiProofDrawerProps) {
@@ -88,9 +88,9 @@ export function RoiProofDrawer({ open, onClose, checks, asOf, onUpdateCheck, onA
               <div className="rounded-xl border border-[#EAECF0] bg-[#F9FAFB] p-3.5">
                 <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#475467]">
                   <TrendingUp className="h-3.5 w-3.5 text-[#16A34A]" />
-                  Tốc độ vận hành cải thiện
+                  Mức giảm thời gian theo giả định
                 </div>
-                <p className="tabular-nums mt-1.5 text-[20px] font-bold text-[#16A34A]">&gt; 85%</p>
+                <p className="tabular-nums mt-1.5 text-[20px] font-bold text-[#16A34A]">90%</p>
                 <p className="mt-0.5 text-[11px] text-[#475467]">Giảm nhập liệu lặp và đối soát thủ công</p>
               </div>
 
@@ -116,7 +116,7 @@ export function RoiProofDrawer({ open, onClose, checks, asOf, onUpdateCheck, onA
             <div className="flex items-start gap-2 rounded-xl border border-[#EAECF0] bg-white p-3 text-[11px] leading-relaxed text-[#475467]">
               <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#D71920]" />
               <span>
-                <strong>Ghi chú minh bạch:</strong> Các chỉ số ROI trên là số đo nội bộ và ước tính theo mô hình đánh giá tài liệu dự án trên kịch bản SME2, không phải số liệu khảo sát thực nghiệm độc lập trên diện rộng.
+                Các mốc 15 phút, 90 giây và chi phí API là giả định trong tài liệu dự án. Kết quả QA bên dưới đo riêng các thao tác nghiệp vụ với dữ liệu giả lập.
               </span>
             </div>
           </section>

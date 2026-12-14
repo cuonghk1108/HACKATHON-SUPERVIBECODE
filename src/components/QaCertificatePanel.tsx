@@ -2,16 +2,19 @@
 
 import { useState } from "react";
 import { CheckCircle2, CircleDashed, Loader2, Play, ShieldCheck, XCircle } from "lucide-react";
-import type { QaCheckItem, QaScenarioId } from "@/lib/qa";
+import { INITIAL_QA_CHECKS, verifyDemoWorkbook, type QaCheckItem, type QaScenarioId } from "@/lib/qa";
 import {
   API_BASE,
   approveInboundDoc,
   commitExcelOrder,
+  confirmPromise,
+  createPaymentRequest,
   extractInvoice,
   extractPromises,
   fulfillByBarcode,
   getCashflow,
   getInvoicePdfUrl,
+  getOrders,
   getOperationsReportUrl,
   getSampleExcelUrl,
   getSampleInboundPdfUrl,
@@ -19,7 +22,9 @@ import {
   remaining,
   resetDemo,
   runScenario,
+  savePendingPromise,
   sendPaymentEvent,
+  setDemoClock,
 } from "@/lib/api";
 import { previewPII } from "@/lib/ai01";
 import { useToast } from "@/components/ui/ToastProvider";
@@ -28,199 +33,161 @@ type QaCertificatePanelProps = {
   checks: QaCheckItem[];
   asOf: string;
   onUpdateCheck: (id: QaScenarioId, status: "pass" | "fail", detail: string) => void;
-  onAfterRun?: () => Promise<void>;
+  onAfterRun?: (asOf: string) => Promise<void>;
 };
 
-export function QaCertificatePanel({ checks, asOf, onUpdateCheck, onAfterRun }: QaCertificatePanelProps) {
+export function QaCertificatePanel({ onUpdateCheck, onAfterRun }: QaCertificatePanelProps) {
   const { notify } = useToast();
   const [runningProbe, setRunningProbe] = useState(false);
-
+  const [checks, setChecks] = useState(INITIAL_QA_CHECKS);
   const passCount = checks.filter((c) => c.status === "pass").length;
   const failCount = checks.filter((c) => c.status === "fail").length;
 
-  /** Run REAL end-to-end live backend verification across ALL 7 scenarios S01 -> S07 */
   async function runAllLiveChecks() {
     setRunningProbe(true);
+    setChecks(INITIAL_QA_CHECKS);
+    const day = "2026-12-10";
+    let qaDay = day;
+    let promiseId = "";
     let passed = 0;
+
+    function requireCheck(condition: unknown, detail: string): asserts condition {
+      if (!condition) throw new Error(detail);
+    }
+    async function getFile(url: string, name: string) {
+      const response = await fetch(url, { cache: "no-store" });
+      requireCheck(response.ok, "HTTP " + response.status + " khi tải " + name);
+      return new File([await response.blob()], name);
+    }
+    async function run(id: QaScenarioId, step: () => Promise<string>) {
+      let status: "pass" | "fail" = "pass";
+      let detail: string;
+      try {
+        detail = await step();
+        passed++;
+      } catch (error) {
+        status = "fail";
+        detail = (error as Error).message;
+      }
+      const verifiedAt = new Date().toLocaleTimeString("vi-VN");
+      setChecks((items) => items.map((item) => item.id === id ? { ...item, status, detail, verifiedAt } : item));
+      onUpdateCheck(id, status, detail);
+    }
+
     try {
-      // Prepare clean S01 start state in SQLite (COF001 = 28, Balance = 30tr)
       await resetDemo("s01_start");
+      const start = await getCashflow(day);
+      requireCheck(start.balance_vnd === 30_000_000 && !start.invoices.length && !start.payables.length &&
+        !start.promises.length && !start.pending_promises?.length && !start.payment_requests.length,
+      "Dữ liệu khởi đầu phải chỉ có quỹ demo và hàng tồn.");
 
-      // S01: Excel error detection (SKU_999) + Valid ORD-001 (45tr) + SHA-256 duplicate block
-      try {
-        const errRes = await fetch(getSampleExcelUrl("error"), { cache: "no-store" });
-        if (!errRes.ok) throw new Error(`HTTP ${errRes.status} khi tải mẫu lỗi`);
-        const errFile = new File([await errRes.blob()], "don_hang_loi_SKU_999.xlsx", {
-          type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      await run("S01", async () => {
+        const error = await previewExcelOrder(await getFile(getSampleExcelUrl("error"), "orders_sample.xlsx"));
+        requireCheck(error.error_count === 1 && error.total_vnd === 45_000_000 && !error.can_commit &&
+          error.rows.some((row) => row.row === 5 && row.sku === "SKU_999" && !row.valid), "Lỗi SKU_999 phải nằm ở dòng 5.");
+        const valid = await getFile(getSampleExcelUrl("valid"), "orders_sample_corrected.xlsx");
+        const imported = await commitExcelOrder(valid);
+        const duplicate = await commitExcelOrder(valid);
+        const { orders } = await getOrders();
+        requireCheck(imported.status === "committed" && imported.total_vnd === 45_000_000 &&
+          duplicate.status === "duplicate" && duplicate.http_status === 409 &&
+          orders.length === 1 && orders[0].order_id === "ORD-001" &&
+          !(await getCashflow(day)).invoices.length, "Đơn, tệp trùng hoặc thời điểm lập hóa đơn chưa khớp.");
+        return "Bắt lỗi dòng 5, nhập một đơn ORD-001 trị giá 45 triệu, tải trùng trả 409.";
+      });
+
+      await run("S02", async () => {
+        const issue = (barcode_or_sku: string, quantity: number) => fulfillByBarcode({
+          barcode_or_sku, quantity, order_id: "ORD-001", moved_on: day,
         });
-        const errPrev = await previewExcelOrder(errFile);
+        const coffee = await issue("BC-COF001-893", 15);
+        const milk = await issue("MIL001", 25);
+        const repeat = await issue("BC-COF001-893", 15);
+        const pdf = await getFile(getInvoicePdfUrl("INV-001"), "INV-001.pdf");
+        const cf = await getCashflow(day);
+        requireCheck(coffee.stock_before === 28 && coffee.stock_after === 13 &&
+          milk.stock_before === 40 && milk.stock_after === 15 && milk.invoice_id === "INV-001" &&
+          repeat.http_status === 409 && cf.invoices.length === 1 && cf.invoices[0].total_vnd === 45_000_000 &&
+          (await pdf.slice(0, 5).text()) === "%PDF-", "Sai số tồn, hóa đơn, mã lặp hoặc định dạng PDF.");
+        return "COF001 28 → 13, MIL001 40 → 15, xuất lặp trả 409 và INV-001 tải được.";
+      });
 
-        const valRes = await fetch(getSampleExcelUrl("valid"), { cache: "no-store" });
-        if (!valRes.ok) throw new Error(`HTTP ${valRes.status} khi tải mẫu chuẩn`);
-        const valFile = new File([await valRes.blob()], "don_hang_chuan_ORD_001.xlsx", {
-          type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        });
-        const c1 = await commitExcelOrder(valFile);
-        const c2 = await commitExcelOrder(valFile);
-
-        if (errPrev.error_count === 1 && !errPrev.can_commit && c1.status === "committed" && c1.total_vnd === 45_000_000 && c2.status === "duplicate") {
-          passed += 1;
-          onUpdateCheck("S01", "pass", "Bắt lỗi SKU_999 (1 dòng), nhập ORD-001 (45.000.000 đ) & chặn upload trùng SHA-256 thành công.");
-        } else {
-          onUpdateCheck("S01", "fail", "Phản hồi kiểm tra Excel chưa khớp tiêu chí S01.");
-        }
-      } catch (e) {
-        onUpdateCheck("S01", "fail", (e as Error).message);
-      }
-
-      // S02: Barcode fulfill BC-COF001-893 (28 -> 13) + PDF INV-001
-      try {
-        const ful = await fulfillByBarcode({
-          barcode_or_sku: "BC-COF001-893",
-          quantity: 15,
-          order_id: "ORD-001",
-          moved_on: "2026-12-10",
-        });
-        const pdfRes = await fetch(getInvoicePdfUrl("INV-001"), { cache: "no-store" });
-        const pdfHead = new TextDecoder().decode((await pdfRes.arrayBuffer()).slice(0, 5));
-        if (ful.status === "fulfilled" && ful.stock_before === 28 && ful.stock_after === 13 && pdfRes.ok && pdfHead === "%PDF-") {
-          passed += 1;
-          onUpdateCheck("S02", "pass", "Quét BC-COF001-893 trừ kho 28 → 13 thùng & sinh hóa đơn PDF INV-001 hợp lệ.");
-        } else {
-          onUpdateCheck("S02", "fail", `Xuất kho (${ful.stock_before}→${ful.stock_after}) hoặc PDF INV-001 chưa đạt.`);
-        }
-      } catch (e) {
-        onUpdateCheck("S02", "fail", (e as Error).message);
-      }
-
-      // S03: OCR IN-2026-01.pdf (60tr, 12/12) + idempotent approval
-      try {
-        const samplePdf = await fetch(getSampleInboundPdfUrl(), { cache: "no-store" });
-        if (!samplePdf.ok) throw new Error(`HTTP ${samplePdf.status} khi tải IN-2026-01.pdf`);
-        const pdfFile = new File([await samplePdf.blob()], "IN-2026-01.pdf", { type: "application/pdf" });
-        const draft = await extractInvoice(pdfFile);
+      await run("S03", async () => {
+        const started = performance.now();
+        const draft = await extractInvoice(await getFile(getSampleInboundPdfUrl(), "IN-2026-01.pdf"));
         const ex = draft.extracted;
-        if (!ex?.invoice_no || !ex?.total_vnd || !ex?.due_on || !ex?.supplier_name) {
-          throw new Error("OCR thiếu trường bắt buộc từ IN-2026-01.pdf.");
-        }
-        const ap1 = await approveInboundDoc({
-          doc_id: draft.doc_id,
-          supplier_name: ex.supplier_name,
-          invoice_no: ex.invoice_no,
-          due_on: ex.due_on,
-          total_vnd: ex.total_vnd,
+        requireCheck(ex?.supplier_name && ex.invoice_no === "IN-2026-01" && ex.due_on === "2026-12-12" &&
+          ex.total_vnd === 60_000_000 && performance.now() - started < 3000, "Sai số chứng từ, hạn trả, số tiền hoặc quá 3 giây.");
+        const payload = { doc_id: draft.doc_id, supplier_name: ex.supplier_name, invoice_no: ex.invoice_no, due_on: ex.due_on, total_vnd: ex.total_vnd };
+        const approval = await approveInboundDoc(payload);
+        const repeat = await approveInboundDoc(payload);
+        const { payables } = await getCashflow(day);
+        requireCheck(approval.status === "approved" && repeat.status === "already_approved" && repeat.http_status === 409 &&
+          payables.length === 1 && payables[0].amount_vnd === 60_000_000, "Chưa tạo đúng một khoản phải trả.");
+        return "Đọc đúng 60 triệu, hạn 12/12 trong dưới 3 giây và chặn duyệt trùng.";
+      });
+
+      await run("S04", async () => {
+        const message = "Thứ Sáu này chị Lan (0912345678) trả trước 20 triệu, phần còn lại tuần sau.";
+        const pii = await previewPII(message, API_BASE);
+        const result = await extractPromises(message, {
+          invoice_id: "INV-001", remaining_vnd: 45_000_000, sent_at: day + "T09:00:00+07:00", auto_save: false,
         });
-        const ap2 = await approveInboundDoc({
-          doc_id: draft.doc_id,
-          supplier_name: ex.supplier_name,
-          invoice_no: ex.invoice_no,
-          due_on: ex.due_on,
-          total_vnd: ex.total_vnd,
-        });
-        if (ex.invoice_no === "IN-2026-01" && ex.total_vnd === 60_000_000 && ap1.status === "approved" && ap2.status === "already_approved") {
-          passed += 1;
-          onUpdateCheck("S03", "pass", `OCR đọc ${ex.supplier_name} · ${ex.invoice_no} (60.000.000 đ, hạn 12/12) & chống duyệt lặp thành công.`);
-        } else {
-          onUpdateCheck("S03", "fail", "Kết quả OCR hoặc chống duyệt lặp chưa khớp tiêu chí S03.");
-        }
-      } catch (e) {
-        onUpdateCheck("S03", "fail", (e as Error).message);
-      }
+        const [first, second] = result.promises;
+        requireCheck(pii.sanitized_message.includes("[NAME_1] ([PHONE_1])") && result.promises.length === 2 &&
+          first?.amount_vnd === 20_000_000 && first.expected_on === "2026-12-11" &&
+          second?.amount_vnd === 25_000_000 && second.expected_on === null && second.status === "pending_review",
+        "Bản che PII hoặc hai đợt thanh toán chưa đúng.");
+        const saved = await confirmPromise({ invoice_id: "INV-001", amount_vnd: first.amount_vnd, expected_on: first.expected_on, evidence: first.evidence });
+        const pending = await savePendingPromise("INV-001", second.amount_vnd, second.evidence);
+        promiseId = saved.promise_id;
+        const state = await getCashflow(day);
+        requireCheck(state.promises.length === 1 && state.promises[0].promise_id === promiseId &&
+          state.pending_promises?.some((item) => item.promise_id === pending.promise_id && !item.due_date),
+        "Khoản chờ và khoản đã duyệt chưa tách đúng trên sổ.");
+        return "Che tên và số điện thoại, duyệt 20 triệu, giữ 25 triệu ở danh sách chờ.";
+      });
 
-      // S04: AI01 PII masking + AI02 multi-tranche extraction
-      try {
-        const sampleMsg = "Thứ Sáu này chị Lan (0912345678) trả trước 20 triệu, phần còn lại tuần sau.";
-        const pii = await previewPII(sampleMsg, API_BASE);
-        const ext = await extractPromises(sampleMsg, {
-          invoice_id: "INV-001",
-          remaining_vnd: 45_000_000,
-          sent_at: `${asOf}T09:00:00+07:00`,
-          auto_save: false,
-        });
-        const hasMasked = pii.sanitized_message.includes("[NAME_1]") && pii.sanitized_message.includes("[PHONE_1]");
-        const hasSplit = ext.promises.length >= 2 && ext.promises[0].amount_vnd === 20_000_000 && ext.promises[1].expected_on === null;
-        if (hasMasked && hasSplit) {
-          passed += 1;
-          onUpdateCheck(
-            "S04",
-            "pass",
-            `Che ${pii.pii_redacted.map((p) => p.token).join(", ")} & tách 2 đợt (20tr ngày 11/12 + 25tr chờ xác nhận ngày).`,
-          );
-        } else {
-          onUpdateCheck("S04", "fail", "Kết quả API AI01/AI02 không khớp kịch bản tách 2 đợt.");
-        }
-      } catch (e) {
-        onUpdateCheck("S04", "fail", (e as Error).message);
-      }
+      await run("S05", async () => {
+        const baseline = await getCashflow(day);
+        const scenario = await runScenario({ promise_id: promiseId, delay_days: 3, as_of: day });
+        const item = baseline.items?.find((row) => row.sku === "COF001");
+        const split = baseline.decision_advisory?.orders?.find((row) => row.sku === "COF001");
+        requireCheck(baseline.forecast.length === 7 && baseline.minimum_on === "2026-12-12" &&
+          baseline.minimum_vnd === -10_000_000 && scenario.minimum_on === "2026-12-12" && scenario.minimum_vnd === -30_000_000 &&
+          item?.reorder_point === 19 && item.order_qty === 12 && item.stockout_date === "2026-12-13" &&
+          split?.first_qty === 6 && baseline.decision_advisory?.after_full_vnd === -24_400_000, "Dự báo hoặc Cảnh báo Kép lệch bảng QA02.");
+        return "Khớp hai đáy −10/−30 triệu, hết hàng 13/12, ROP 19 và chia 6 + 6 thùng.";
+      });
 
-      // S05: Cashflow baseline -10tr + What-if -30tr + ROP COF001 = 19 + split 6 cartons
-      try {
-        const cf = await getCashflow("2026-12-10");
-        const sim = await runScenario({ promise_id: "PROM-001", delay_days: 3, as_of: "2026-12-10" });
-        const item = cf.items?.[0];
-        const firstSplit = cf.decision_advisory?.orders?.[0]?.first_qty ?? 0;
-        if (
-          cf.minimum_vnd === -10_000_000 &&
-          sim.minimum_vnd === -30_000_000 &&
-          item?.reorder_point === 19 &&
-          cf.decision_advisory?.level === "critical_cash_conflict"
-        ) {
-          passed += 1;
-          onUpdateCheck(
-            "S05",
-            "pass",
-            `Đáy cơ sở -10tr · What-if (+3n) -30tr · ROP ${item.sku}=19 · Cảnh báo Kép & tách đơn ${firstSplit} thùng trước.`,
-          );
-        } else {
-          onUpdateCheck("S05", "fail", `Chỉ số dự báo kép chưa khớp (min=${cf.minimum_vnd}, whatIf=${sim.minimum_vnd}, ROP=${item?.reorder_point}).`);
-        }
-      } catch (e) {
-        onUpdateCheck("S05", "fail", (e as Error).message);
-      }
+      await run("S06", async () => {
+        qaDay = (await setDemoClock("2026-12-11")).as_of;
+        const qr = await createPaymentRequest({ invoice_id: "INV-001", amount_vnd: 20_000_000 });
+        const tx = { transaction_id: crypto.randomUUID(), reference: qr.reference, amount_vnd: 20_000_000, recorded_on: "2026-12-11" };
+        const results = await Promise.all([1, 2, 3].map(() => sendPaymentEvent(tx)));
+        const review = await createPaymentRequest({ invoice_id: "INV-001", amount_vnd: 20_000_000 });
+        const mismatch = await sendPaymentEvent({ ...tx, transaction_id: crypto.randomUUID(), reference: review.reference, amount_vnd: 18_000_000 });
+        const cf = await getCashflow("2026-12-11");
+        const status = cf.promises.find((item) => item.promise_id === promiseId)?.status;
+        requireCheck(qr.reference === "DEMO-QR-001" && results.filter((result) => result.result === "recorded").length === 1 &&
+          results.filter((result) => result.result === "duplicate").length === 2 && cf.ledger.length === 1 &&
+          cf.balance_vnd === 50_000_000 && cf.invoices.reduce((sum, inv) => sum + remaining(inv), 0) === 25_000_000 &&
+          status === "received" && cf.minimum_vnd === -10_000_000 && mismatch.result === "amount_mismatch" &&
+          cf.payment_requests.some((item) => item.reference === review.reference && item.status === "needs_reconciliation"),
+        "Ghi trùng, lệch số dư, lời hẹn hoặc hàng chờ đối soát.");
+        return "1 ghi mới, 2 bỏ qua. Tiền 50 triệu, nợ 25 triệu. Khoản 18 triệu vào chờ đối soát.";
+      });
 
-      // S06: QR webhook idempotency x3 -> 1 recorded + 2 duplicate -> Balance 50tr, Receivable 25tr
-      try {
-        const txId = `TXN-QA-S06-${Date.now()}`;
-        const r1 = await sendPaymentEvent({ transaction_id: txId, reference: "DEMO-QR-001", amount_vnd: 20_000_000, recorded_on: "2026-12-11" });
-        const r2 = await sendPaymentEvent({ transaction_id: txId, reference: "DEMO-QR-001", amount_vnd: 20_000_000, recorded_on: "2026-12-11" });
-        const r3 = await sendPaymentEvent({ transaction_id: txId, reference: "DEMO-QR-001", amount_vnd: 20_000_000, recorded_on: "2026-12-11" });
-        const cfAfter = await getCashflow("2026-12-10");
-        const remInv = cfAfter.invoices.reduce((t, i) => t + remaining(i), 0);
-        if (r1.result === "recorded" && r2.result === "duplicate" && r3.result === "duplicate" && cfAfter.balance_vnd === 50_000_000 && remInv === 25_000_000) {
-          passed += 1;
-          onUpdateCheck("S06", "pass", "Gửi 3 webhook trùng → 1 ghi mới, 2 chặn trùng → Tiền mặt 50.000.000 đ, Phải thu còn 25.000.000 đ.");
-        } else {
-          onUpdateCheck("S06", "fail", `Kết quả QR×3 (${r1.result}/${r2.result}/${r3.result}), số dư=${cfAfter.balance_vnd}.`);
-        }
-      } catch (e) {
-        onUpdateCheck("S06", "fail", (e as Error).message);
-      }
+      await run("S07", async () => {
+        const report = await getFile(getOperationsReportUrl("2026-12-11"), "operations.xlsx");
+        await verifyDemoWorkbook(new Uint8Array(await report.arrayBuffer()));
+        return "Đọc trực tiếp 3 bảng Excel. Khớp doanh thu, thu tiền, công nợ, quỹ và tồn kho.";
+      });
 
-      // S07: Export live operations.xlsx from SQLite
-      try {
-        const repRes = await fetch(getOperationsReportUrl("2026-12-10"), { cache: "no-store" });
-        const repBuf = new Uint8Array(await repRes.arrayBuffer());
-        if (repRes.ok && repBuf.byteLength > 1000 && repBuf[0] === 0x50 && repBuf[1] === 0x4b) {
-          passed += 1;
-          onUpdateCheck("S07", "pass", `Xuất thành công operations.xlsx (${(repBuf.byteLength / 1024).toFixed(1)} KB, 6 trang tính đồng bộ SQLite).`);
-        } else {
-          onUpdateCheck("S07", "fail", `Không xuất được file operations.xlsx hợp lệ (HTTP ${repRes.status}).`);
-        }
-      } catch (e) {
-        onUpdateCheck("S07", "fail", (e as Error).message);
-      }
-
-      if (onAfterRun) await onAfterRun();
-
-      notify(
-        passed === 7 ? "success" : "warning",
-        `Hoàn tất kiểm thử tự động S01–S07 (${passed}/7 PASS)`,
-        passed === 7
-          ? "Toàn bộ 7 kịch bản đã chạy thật qua SQLite Backend và đạt chuẩn 100%."
-          : "Một số mục chưa đạt, hãy xem chi tiết bên dưới.",
-      );
-    } catch (err) {
-      notify("error", "Kiểm thử toàn trình S01–S07 thất bại", (err as Error).message);
+      if (onAfterRun) await onAfterRun(qaDay);
+      notify(passed === 7 ? "success" : "warning", "Kiểm thử nghiệp vụ S01–S07", `${passed}/7 kịch bản tự động đạt.`);
+    } catch (error) {
+      notify("error", "Không thể chạy toàn trình QA", (error as Error).message);
     } finally {
       setRunningProbe(false);
     }
@@ -247,7 +214,7 @@ export function QaCertificatePanel({ checks, asOf, onUpdateCheck, onAfterRun }: 
 
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#F8C9CC] bg-[#FFF5F5]/60 p-3 text-[12px]">
         <span className="text-[#475467]">
-          Thực thi thật lần lượt <strong>S01 → S07</strong> trên SQLite Backend (không đánh dấu PASS giả).
+          Đặt lại sổ thử nghiệm và kiểm tra tự động S01–S07. Camera, hiển thị PDF và clipboard được kiểm tra khi thao tác trên thiết bị.
         </span>
         <button
           type="button"

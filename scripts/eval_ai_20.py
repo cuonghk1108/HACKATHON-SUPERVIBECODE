@@ -12,6 +12,7 @@ from time import perf_counter
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+import httpx
 from fastapi.testclient import TestClient
 from backend.app.main import app
 from backend.app.services.ai_gateway import usage_log
@@ -48,11 +49,17 @@ def main():
     cli = argparse.ArgumentParser()
     cli.add_argument("--mode", choices=["local","auto"], default="local")
     cli.add_argument("--out", type=Path, default=ROOT/"docs")
+    cli.add_argument("--node-port", type=int, help="Đo API Node đang chạy cục bộ ở cổng này.")
     for flag in ("input","cached","output"):
         cli.add_argument(f"--{flag}-vnd-per-million", type=float)
     args = cli.parse_args()
-    if args.mode == "auto" and not os.getenv("OPENAI_API_KEY"):
-        cli.error("Cần OPENAI_API_KEY để đo dịch vụ thật.")
+    if args.node_port and (args.mode != "local" or not 1 <= args.node_port <= 65535):
+        cli.error("--node-port yêu cầu API loopback ở chế độ local.")
+    if args.mode == "auto":
+        provider = os.getenv("AI_PROVIDER", "openai").lower()
+        key = {"openai": "OPENAI_API_KEY", "gemini": "GEMINI_API_KEY"}.get(provider)
+        if not key or not os.getenv(key, "").strip():
+            cli.error("Cần cấu hình nhà cung cấp và khóa tương ứng để đo dịch vụ thật.")
     os.environ["AI02_MODE"] = args.mode
     fixture = json.loads((ROOT/"fixtures/messages_20.json").read_text("utf8"))
     rows = []
@@ -60,7 +67,9 @@ def main():
     usage = []
     token = usage_log.set(usage)
     try:
-        with TestClient(app, raise_server_exceptions=False) as client:
+        client_context = (httpx.Client(base_url=f"http://127.0.0.1:{args.node_port}", timeout=15, trust_env=False)
+                          if args.node_port else TestClient(app, raise_server_exceptions=False))
+        with client_context as client:
             for case in fixture["cases"]:
                 start = perf_counter()
                 response = client.post("/api/promises/extract", json=dict(message=case["message"], **fixture["context"]))
@@ -76,12 +85,13 @@ def main():
     latency = mean(r["ms"] for r in rows)
     rates = [args.input_vnd_per_million,args.cached_vnd_per_million,args.output_vnd_per_million]
     cost = 0 if args.mode == "local" else None
-    if args.mode == "auto" and usage and all(usage) and all(x is not None and x>=0 for x in rates) and all(not r["error"] and r["http"]==200 for r in rows):
+    if args.mode == "auto" and len(usage) == sum(r["mode"] == "ai" for r in rows) and usage and all(usage) and all(x is not None and x>=0 for x in rates) and all(not r["error"] and r["http"]==200 for r in rows):
         cost = 0
         for u in usage:
             cached = (u.get("input_tokens_details") or {}).get("cached_tokens",0)
             cost += ((u["input_tokens"]-cached)*rates[0]+cached*rates[1]+u["output_tokens"]*rates[2])/1_000_000*5
-    report = dict(mode=args.mode, measured_at=datetime.now(timezone(timedelta(hours=7))).isoformat(),
+    engine = "Node.js HTTP" if args.node_port else "FastAPI TestClient"
+    report = dict(mode=args.mode, engine=engine, measured_at=datetime.now(timezone(timedelta(hours=7))).isoformat(),
                   scores=totals, average_ms=latency, provider_usage=usage, rates_vnd_per_million=rates,
                   provider_cost_vnd_per_100=cost, rows=rows)
     out=args.out
@@ -90,7 +100,7 @@ def main():
     labels=dict(amount="Tin khớp toàn bộ số tiền",date="Đợt đúng ngày cụ thể",review="Đợt cần duyệt giữ đúng ngày và trạng thái",
                 pii="Thẻ PII khớp văn bản chuẩn",money8="Số 8 chữ số được giữ nguyên",full="Tin khớp toàn bộ trường nghiệp vụ")
     lines=["# AI04 · Đánh giá M01–M20","",f"Võ Xuân Cường · CashFlow Guard AI · {report['measured_at']}","",
-           f"Chế độ {args.mode}. Đo qua FastAPI TestClient trên 20 tin giả lập, mỗi tin một lần. Thời gian gồm xử lý HTTP trong tiến trình.",
+           f"Chế độ {args.mode}. Đo qua {engine} trên 20 tin giả lập, mỗi tin một lần. Thời gian gồm xử lý HTTP.",
            "", "| Chỉ số | Đạt / tổng |","|---|---:|"]
     lines += [f"| {labels[k]} | {a}/{b} |" for k,(a,b) in totals.items()]
     lines += ["",f"Thời gian trung bình {latency:.2f} ms/tin. Phí API quy đổi cho 100 tin: {cost if cost is not None else 'chưa đủ dữ liệu'} VNĐ. Chỉ tính phí nhà cung cấp.",

@@ -81,14 +81,14 @@ export function BarcodeFulfillPanel({ asOf, onMutated, onQaUpdate, onNextStep }:
   const loadProducts = useCallback(async () => {
     setLoadingList(true);
     try {
-      const res = await getInventoryProducts(asOf);
+      const res = await getInventoryProducts(asOf, orderId.trim());
       setProducts(res.products);
     } catch (err) {
       setError((err as Error).message);
     } finally {
       setLoadingList(false);
     }
-  }, [asOf]);
+  }, [asOf, orderId]);
 
   useEffect(() => {
     loadProducts();
@@ -155,14 +155,14 @@ export function BarcodeFulfillPanel({ asOf, onMutated, onQaUpdate, onNextStep }:
 
   async function handleFulfill(e?: React.FormEvent) {
     e?.preventDefault();
-    if (!barcodeInput.trim() || qty <= 0) return;
+    if (!barcodeInput.trim() || !orderId.trim() || qty <= 0) return;
     setSubmitting(true);
     setError("");
     try {
       const res = await fulfillByBarcode({
         barcode_or_sku: barcodeInput.trim(),
         quantity: qty,
-        order_id: orderId.trim() || "ORD-001",
+        order_id: orderId.trim(),
         moved_on: asOf,
       });
       setResult(res);
@@ -170,15 +170,10 @@ export function BarcodeFulfillPanel({ asOf, onMutated, onQaUpdate, onNextStep }:
       window.setTimeout(() => setScanFlash(false), 2000);
       await loadProducts();
       await onMutated();
-      notify(
-        res.status === "fulfilled" ? "success" : "info",
-        res.status === "fulfilled" ? `Xuất kho thành công (${res.sku})` : `Đơn ${res.order_id} đã xuất kho trước đó`,
-        res.message,
-      );
-      onQaUpdate(
-        "pass",
-        `Xác minh ${res.sku}: tồn ${res.stock_before} → ${res.stock_after} thùng & sẵn sàng PDF ${res.invoice_id}.`,
-      );
+      notify(res.status === "already_fulfilled" ? "info" : "success", "Kết quả xuất kho", res.message);
+      if (res.status === "fulfilled" && res.invoice_id) {
+        onQaUpdate("pass", `Đã hoàn tất xuất kho đơn ${res.order_id} và lập hóa đơn ${res.invoice_id}.`);
+      }
     } catch (err) {
       const msg = (err as Error).message;
       setError(msg);
@@ -189,8 +184,9 @@ export function BarcodeFulfillPanel({ asOf, onMutated, onQaUpdate, onNextStep }:
   }
 
   const expectedAfter = matchedProduct ? matchedProduct.stock - qty : null;
-  const pdfInlineUrl = getInvoicePdfUrl("INV-001", false);
-  const pdfDownloadUrl = getInvoicePdfUrl("INV-001", true);
+  const invoiceId = result?.invoice_id;
+  const pdfInlineUrl = invoiceId ? getInvoicePdfUrl(invoiceId) : undefined;
+  const pdfDownloadUrl = invoiceId ? getInvoicePdfUrl(invoiceId, true) : undefined;
 
   return (
     <div className="space-y-4">
@@ -204,7 +200,7 @@ export function BarcodeFulfillPanel({ asOf, onMutated, onQaUpdate, onNextStep }:
               <h2 className="text-[18px] font-bold text-[#101828]">Bước 2 · Quét Barcode Xuất kho &amp; Đồng bộ Hóa đơn PDF</h2>
             </div>
             <p className="mt-1 text-[13px] text-[#475467]">
-              Quét mã vạch bằng Camera (chỉ bật khi bạn yêu cầu, tự giải phóng khi rời bước) hoặc nhập mã thủ công để trừ kho theo ràng buộc chống trùng <code className="rounded bg-[#F2F4F7] px-1 text-[12px]">ORDER_FULFILL</code> và đồng bộ hóa đơn mẫu <strong>INV-001</strong>.
+          Chọn đơn hàng, quét hoặc nhập mã sản phẩm. Hóa đơn được lập sau khi xuất đủ các mã hàng trong đơn.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -297,7 +293,7 @@ export function BarcodeFulfillPanel({ asOf, onMutated, onQaUpdate, onNextStep }:
                       type="button"
                       onClick={() => {
                         setBarcodeInput(p.barcode);
-                        setQty(p.sku === "COF001" ? 15 : 25);
+                        setQty(p.order_qty || 1);
                       }}
                       className="rounded-full border border-[#EAECF0] bg-white px-2.5 py-0.5 text-[11px] font-medium text-[#A90F16] hover:border-[#D71920] hover:bg-[#FFF5F5]"
                     >
@@ -413,7 +409,7 @@ export function BarcodeFulfillPanel({ asOf, onMutated, onQaUpdate, onNextStep }:
                   <p className="mt-0.5 text-[12px] text-[#15803D]/90">{result.message}</p>
                 </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+              {invoiceId && <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setPdfPreviewOpen(true)}
@@ -437,35 +433,15 @@ export function BarcodeFulfillPanel({ asOf, onMutated, onQaUpdate, onNextStep }:
                 >
                   Bước 3: OCR →
                 </button>
-              </div>
+              </div>}
             </div>
           </div>
         )}
       </div>
 
-      {/* Inventory Stock Table + Quick INV-001 PDF Access */}
+      {/* Inventory and order fulfillment progress */}
       <div className="m3-card p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-[15px] font-bold text-[#101828]">Tồn kho hiện tại &amp; Chứng từ xuất kho (INV-001)</h3>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setPdfPreviewOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#EAECF0] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#A90F16] hover:bg-[#FFF5F5]"
-            >
-              <FileText className="h-3.5 w-3.5" />
-              Xem hóa đơn INV-001 (45 tr)
-            </button>
-            <a
-              href={pdfDownloadUrl}
-              download="INV-001.pdf"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#EAECF0] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#101828] hover:bg-[#F9FAFB]"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Tải PDF
-            </a>
-          </div>
-        </div>
+        <h3 className="text-[15px] font-bold text-[#101828]">Tồn kho hiện tại</h3>
 
         {loadingList ? (
           <div className="mt-3 h-24 animate-pulse rounded-xl bg-[#F2F4F7]" />
@@ -479,7 +455,7 @@ export function BarcodeFulfillPanel({ asOf, onMutated, onQaUpdate, onNextStep }:
                   <th className="border-b border-[#EAECF0] px-3 py-2">Sản phẩm</th>
                   <th className="border-b border-[#EAECF0] px-3 py-2 text-right">Tồn kho</th>
                   <th className="border-b border-[#EAECF0] px-3 py-2 text-right">Mục tiêu</th>
-                  <th className="border-b border-[#EAECF0] px-3 py-2 text-center">Trạng thái ORD-001</th>
+                  <th className="border-b border-[#EAECF0] px-3 py-2 text-center">Đã xuất cho {orderId || "đơn đang chọn"}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#EAECF0]">
@@ -491,9 +467,9 @@ export function BarcodeFulfillPanel({ asOf, onMutated, onQaUpdate, onNextStep }:
                     <td className="tabular-nums px-3 py-2.5 text-right font-bold text-[#101828]">{p.stock} thùng</td>
                     <td className="tabular-nums px-3 py-2.5 text-right text-[#475467]">{p.target_stock} thùng</td>
                     <td className="px-3 py-2.5 text-center">
-                      {p.ord001_fulfilled_qty > 0 ? (
+                      {(p.order_fulfilled_qty ?? 0) > 0 ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-[#F0FDF4] px-2 py-0.5 text-[11px] font-semibold text-[#16A34A]">
-                          Đã xuất {p.ord001_fulfilled_qty} thùng
+                          Đã xuất {p.order_fulfilled_qty} thùng
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 rounded-full bg-[#FFFBEB] px-2 py-0.5 text-[11px] font-semibold text-[#B45309]">
@@ -510,13 +486,13 @@ export function BarcodeFulfillPanel({ asOf, onMutated, onQaUpdate, onNextStep }:
       </div>
 
       {/* Inline PDF Preview Modal */}
-      {pdfPreviewOpen &&
+      {pdfPreviewOpen && invoiceId &&
         typeof document !== "undefined" &&
         createPortal(
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="Xem trước hóa đơn PDF INV-001"
+            aria-label={`Xem trước hóa đơn ${invoiceId}`}
             onClick={(e) => {
               if (e.target === e.currentTarget) setPdfPreviewOpen(false);
             }}
@@ -526,7 +502,7 @@ export function BarcodeFulfillPanel({ asOf, onMutated, onQaUpdate, onNextStep }:
               <div className="flex items-center justify-between border-b border-[#EAECF0] px-4 py-3">
                 <div className="flex items-center gap-2">
                   <FileText className="h-4 w-4 text-[#D71920]" />
-                  <strong className="text-[14px] text-[#101828]">Hóa đơn bán hàng INV-001.pdf · 45.000.000 đ</strong>
+                  <strong className="text-[14px] text-[#101828]">{invoiceId}.pdf · {vnd(result!.invoice_total_vnd)}</strong>
                 </div>
                 <div className="flex items-center gap-2">
                   <a
@@ -540,7 +516,7 @@ export function BarcodeFulfillPanel({ asOf, onMutated, onQaUpdate, onNextStep }:
                   </a>
                   <a
                     href={pdfDownloadUrl}
-                    download="INV-001.pdf"
+                    download={`${invoiceId}.pdf`}
                     className="inline-flex items-center gap-1 rounded-lg bg-[#D71920] px-2.5 py-1 text-[12px] font-semibold text-white hover:bg-[#A90F16]"
                   >
                     <Download className="h-3.5 w-3.5" />
@@ -555,7 +531,7 @@ export function BarcodeFulfillPanel({ asOf, onMutated, onQaUpdate, onNextStep }:
                   </button>
                 </div>
               </div>
-              <iframe title="INV-001.pdf" src={pdfInlineUrl} className="h-full w-full flex-1 bg-[#F9FAFB]" />
+              <iframe title={`${invoiceId}.pdf`} src={pdfInlineUrl} className="h-full w-full flex-1 bg-[#F9FAFB]" />
             </div>
           </div>,
           document.body,

@@ -1,10 +1,27 @@
 """Server-side gateway. A configured provider is called once per extraction."""
 import asyncio
 import os
+from contextvars import ContextVar
 
 import httpx
 from openai import APIError, APITimeoutError, AsyncOpenAI
 from pydantic import ValidationError
+
+usage_log = ContextVar("ai_provider_usage", default=None)
+
+
+def record_usage(input_tokens, output_tokens, cached_tokens=0):
+    log = usage_log.get()
+    if log is None:
+        return
+    if input_tokens is None or output_tokens is None:
+        log.append(None)
+        return
+    log.append({
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "input_tokens_details": {"cached_tokens": cached_tokens},
+    })
 
 
 class ManualReview(Exception):
@@ -33,6 +50,12 @@ async def parse_structured(instructions, content, schema, seconds):
                 )
                 if response.status != "completed" or response.output_parsed is None:
                     raise ManualReview("AI_INCOMPLETE", "Kết quả chưa đầy đủ. Vui lòng nhập tay.")
+                usage = response.usage
+                if usage:
+                    details = usage.input_tokens_details
+                    record_usage(usage.input_tokens, usage.output_tokens, details.cached_tokens if details else 0)
+                else:
+                    record_usage(None, None)
                 return response.output_parsed
     except (TimeoutError, APITimeoutError) as exc:
         raise ManualReview("AI_TIMEOUT", "Quá thời gian chờ. Vui lòng nhập tay.") from exc
@@ -68,12 +91,21 @@ async def parse_gemini(instructions, content, schema, seconds):
                     headers={"x-goog-api-key": key}, json=docs,
                 )
                 response.raise_for_status()
-        candidates = response.json().get("candidates", [])
+        data = response.json()
+        candidates = data.get("candidates", [])
         if not candidates or candidates[0].get("finishReason") != "STOP":
             raise ManualReview("AI_INCOMPLETE", "Kết quả chưa đầy đủ. Vui lòng nhập tay.")
         result = "".join(part.get("text", "") for part in candidates[0].get("content", {}).get("parts", [])
                          if not part.get("thought"))
-        return schema.model_validate_json(result)
+        parsed = schema.model_validate_json(result)
+        usage = data.get("usageMetadata") or {}
+        output = usage.get("candidatesTokenCount")
+        record_usage(
+            usage.get("promptTokenCount"),
+            output + usage.get("thoughtsTokenCount", 0) if output is not None else None,
+            usage.get("cachedContentTokenCount", 0),
+        )
+        return parsed
     except (TimeoutError, httpx.TimeoutException):
         raise ManualReview("AI_TIMEOUT", "Quá thời gian chờ. Vui lòng nhập tay.") from None
     except (httpx.HTTPError, ImportError, ValueError, TypeError, KeyError):

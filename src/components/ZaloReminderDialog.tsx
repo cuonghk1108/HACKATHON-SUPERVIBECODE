@@ -22,18 +22,18 @@ type ZaloReminderDialogProps = {
   onClose: () => void;
 };
 
-function buildTemplate(target: ZaloReminderTarget): string {
+export function buildTemplate(target: ZaloReminderTarget): string {
   if (target.kind === "ask_date") {
     return (
       `Chào ${target.recipient.split("·")[0].trim()},\n` +
-      `Bên em xin phép xác nhận lại lịch thanh toán phần còn lại ${vnd(target.amountVnd)} của hóa đơn ${target.invoiceId} (chị có hẹn "tuần sau").\n` +
-      `Chị cho em xin ngày chuyển khoản dự kiến cụ thể để bên em sắp xếp kế hoạch nhập nguyên liệu cà phê nhé. Em cảm ơn chị nhiều ạ!`
+      `Bên em xin xác nhận lịch thanh toán phần còn lại ${vnd(target.amountVnd)} của hóa đơn ${target.invoiceId}.\n` +
+      "Anh/chị cho em xin ngày chuyển khoản dự kiến để bên em chủ động kế hoạch nhập hàng. Em cảm ơn ạ!"
     );
   }
   return (
     `Chào ${target.recipient.split("·")[0].trim()},\n` +
-    `Em xin phép nhắc lịch thanh toán đợt 1 hóa đơn ${target.invoiceId} số tiền ${vnd(target.amountVnd)} theo lịch hẹn ngày ${dmy(target.expectedOn)}.\n` +
-    `Chị chuyển khoản theo mã đối soát DEMO-QR-001 giúp em để hệ thống tự động gạch nợ nhanh nhất nhé. Em cảm ơn chị nhiều ạ!`
+    `Em xin nhắc lịch thanh toán hóa đơn ${target.invoiceId} số tiền ${vnd(target.amountVnd)} vào ngày ${dmy(target.expectedOn)}.\n` +
+    "Anh/chị vui lòng ghi mã hóa đơn trong nội dung chuyển khoản để bên em đối soát. Em cảm ơn ạ!"
   );
 }
 
