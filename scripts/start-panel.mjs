@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * Hosting Panel Runtime Launcher for CashFlow Guard AI.
+ * Hosting Panel Runtime Launcher for CashFlow Guard AI (Node.js 20–25 + FastAPI).
  * Starts BOTH FastAPI backend (127.0.0.1:8000) and Next.js frontend ($PORT or 3000)
- * under a single managed Node.js process so panel controls (Start/Stop/Restart) control both cleanly.
+ * under one supervised Node.js process (zero DEP0190 shell warnings on Node 24/25).
  */
 import crypto from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -54,6 +54,17 @@ function isPortListening(port, host = "127.0.0.1") {
   });
 }
 
+function findNextCli() {
+  const candidates = [
+    path.join(rootDir, "node_modules", "next", "dist", "bin", "next"),
+    path.join(frontendDir, "node_modules", "next", "dist", "bin", "next"),
+  ];
+  for (const p of candidates) {
+    if (existsSync(p)) return p;
+  }
+  return null;
+}
+
 function findPythonExecutable() {
   const candidates = isWin
     ? [path.join(rootDir, ".venv", "Scripts", "python.exe"), "python"]
@@ -64,7 +75,6 @@ function findPythonExecutable() {
     const chk = spawnSync(cmd, ["-c", "import fastapi, uvicorn"], {
       cwd: rootDir,
       stdio: "ignore",
-      shell: isWin,
     });
     if (chk.status === 0) return cmd;
   }
@@ -94,7 +104,7 @@ async function main() {
   process.on("SIGTERM", () => shutdown("SIGTERM"));
   process.on("SIGINT", () => shutdown("SIGINT"));
 
-  // 1. Start FastAPI backend locally unless an external BACKEND_INTERNAL_URL is configured or port is already up
+  // 1. Start FastAPI backend locally unless external BACKEND_INTERNAL_URL is set or port is already up
   if (!externalBackend) {
     const alreadyUp = await isPortListening(backendPort);
     if (!alreadyUp) {
@@ -107,7 +117,6 @@ async function main() {
           {
             cwd: rootDir,
             stdio: "inherit",
-            shell: isWin,
             env: {
               ...process.env,
               CASHFLOW_DB_PATH: process.env.CASHFLOW_DB_PATH || "backend/data/cashflow-prod.sqlite3",
@@ -124,7 +133,7 @@ async function main() {
         });
       } else {
         console.warn(
-          "[start-panel] Python with fastapi/uvicorn not found. Run `python3 -m pip install -r backend/requirements.txt` on the VPS or set BACKEND_INTERNAL_URL.",
+          "[start-panel] Python with fastapi/uvicorn not found. Install backend/requirements.txt on the VPS or set BACKEND_INTERNAL_URL.",
         );
       }
     } else {
@@ -132,13 +141,19 @@ async function main() {
     }
   }
 
-  // 2. Start Next.js production server bound to 0.0.0.0:$PORT
-  const nextBin = path.join(frontendDir, "node_modules", ".bin", isWin ? "next.cmd" : "next");
-  console.log(`[start-panel] Starting Next.js frontend on 0.0.0.0:${webPort} (proxy -> ${backendInternalUrl})...`);
-  const webProc = spawn(nextBin, ["start", "-H", "0.0.0.0", "-p", webPort], {
+  // 2. Start Next.js production server bound to 0.0.0.0:$PORT using process.execPath directly
+  const nextCli = findNextCli();
+  if (!nextCli) {
+    console.error("[start-panel] Could not locate Next.js CLI. Run `npm install && npm run build` first.");
+    process.exit(1);
+  }
+
+  console.log(
+    `[start-panel] Starting Next.js on 0.0.0.0:${webPort} (Node ${process.version}, proxy -> ${backendInternalUrl})...`,
+  );
+  const webProc = spawn(process.execPath, [nextCli, "start", "-H", "0.0.0.0", "-p", webPort], {
     cwd: frontendDir,
     stdio: "inherit",
-    shell: isWin,
     env: {
       ...process.env,
       NODE_ENV: "production",

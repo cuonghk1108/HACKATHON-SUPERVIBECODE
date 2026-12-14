@@ -2,14 +2,31 @@
   "name": "cashflow-guard-ai",
   "version": "2.0.0",
   "private": true,
+  "type": "module",
+  "main": "server.js",
   "description": "CashFlow Guard AI — Enterprise Financial Intelligence Platform (Next.js + FastAPI)",
   "scripts": {
-    "postinstall": "npm --prefix frontend ci --include=dev || npm --prefix frontend install --include=dev",
+    "dev": "cd frontend && next dev -p 3000",
     "build": "node scripts/build-panel.mjs",
-    "start": "node scripts/start-panel.mjs",
-    "dev": "npm --prefix frontend run dev"
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@zxing/browser": "^0.2.1",
+    "@zxing/library": "^0.23.0",
+    "lucide-react": "^1.91.0",
+    "next": "16.5.0",
+    "postcss": "^8.5.35",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "recharts": "3.11.3",
+    "tailwindcss": "^4.3.5",
+    "typescript": "7.0.2"
   },
   "engines": {
-    "node": ">=20.9 <26"
+    "node": ">=20.9 <=26"
   }
 }
