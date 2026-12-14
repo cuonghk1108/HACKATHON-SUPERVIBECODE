@@ -388,7 +388,7 @@ export function computeCashflowSnapshot(asOf = "2026-12-10", delayedPromiseId?: 
       let outflow = 0;
 
       for (const p of promises) {
-        if (!p.due_date || p.status === "cancelled") continue;
+        if (!p.due_date || p.status === "cancelled" || p.status === "completed") continue;
         const matchDelay = delayTargetId && (p.promise_id === delayTargetId || p.bill_id === delayTargetId) && dDays > 0;
         const effDate = matchDelay ? addDays(String(p.due_date), dDays) : String(p.due_date);
         if (effDate === day) inflow += Number(p.amount_vnd);
@@ -675,6 +675,13 @@ export async function handleCashflowAndOpsRoute(req: Request, segments: string[]
     } else if (result === "recorded") {
       db.prepare("UPDATE payment_requests SET status = 'paid' WHERE request_id = ?").run(String(reqRow.request_id));
       db.prepare("UPDATE accounts SET balance_vnd = balance_vnd + ?, updated_at = ? WHERE id = 1").run(amt, nowIso);
+      // Mark matching confirmed promise as completed so it is not double-counted in forecast
+      const matchP = db
+        .prepare("SELECT promise_id FROM promises WHERE bill_id = ? AND amount_vnd = ? AND status = 'confirmed' ORDER BY due_date ASC LIMIT 1")
+        .get(String(reqRow.invoice_id), amt) as { promise_id: string } | undefined;
+      if (matchP) {
+        db.prepare("UPDATE promises SET status = 'completed' WHERE promise_id = ?").run(matchP.promise_id);
+      }
     }
     return jsonRes({ result, transaction_id: txId });
   }
@@ -822,9 +829,10 @@ export async function handleCashflowAndOpsRoute(req: Request, segments: string[]
     const orderId = String(body.order_id || "ORD-001").trim() || "ORD-001";
     const movedOn = String(body.moved_on || "2026-12-10").slice(0, 10);
 
+    const normalizedCode = code === "BC-COF001-204" ? "BC-COF001-893" : code;
     const prod = db
       .prepare("SELECT * FROM products WHERE UPPER(sku) = ? OR UPPER(barcode) = ?")
-      .get(code, code) as Record<string, unknown> | undefined;
+      .get(normalizedCode, normalizedCode) as Record<string, unknown> | undefined;
     if (!prod) return jsonRes({ detail: `Không tìm thấy sản phẩm khớp mã '${body.barcode_or_sku}'.` }, 404);
 
     const sku = String(prod.sku);

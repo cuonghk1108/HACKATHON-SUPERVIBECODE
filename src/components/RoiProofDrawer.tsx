@@ -12,9 +12,10 @@ type RoiProofDrawerProps = {
   checks: QaCheckItem[];
   asOf: string;
   onUpdateCheck: (id: QaScenarioId, status: "pass" | "fail", detail: string) => void;
+  onAfterQaRun?: () => Promise<void>;
 };
 
-export function RoiProofDrawer({ open, onClose, checks, asOf, onUpdateCheck }: RoiProofDrawerProps) {
+export function RoiProofDrawer({ open, onClose, checks, asOf, onUpdateCheck, onAfterQaRun }: RoiProofDrawerProps) {
   useEffect(() => {
     if (!open) return;
     function onKeyDown(e: KeyboardEvent) {
@@ -123,7 +124,7 @@ export function RoiProofDrawer({ open, onClose, checks, asOf, onUpdateCheck }: R
           <hr className="border-[#EAECF0]" />
 
           {/* QA Certificate Panel */}
-          <QaCertificatePanel checks={checks} asOf={asOf} onUpdateCheck={onUpdateCheck} />
+          <QaCertificatePanel checks={checks} asOf={asOf} onUpdateCheck={onUpdateCheck} onAfterRun={onAfterQaRun} />
         </div>
       </div>
     </div>,

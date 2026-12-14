@@ -806,7 +806,7 @@ export function seedDemoLedger(db: DatabaseSync, preset: DemoPreset = "demo"): v
     insertPromise.run("PROM-001", "INV-001", 20_000_000, "2026-12-11", "confirmed", "Thứ Sáu 11/12 chị Lan chuyển trước 20 triệu", nowIso);
     insertPromise.run("PROM-002", "INV-001", 25_000_000, "2026-12-14", "confirmed", "Phần còn lại 25 triệu chị chuyển ngày 14/12", nowIso);
     insertPr.run("PR-1", "INV-001", 20_000_000, "DEMO-QR-001", "pending", nowIso);
-    insertProd.run("COF001", "BC-COF001-204", "Cà phê Robusta rang mộc (Thùng 10kg)", 1_200_000, 1_200_000, 19, 25, 35);
+    insertProd.run("COF001", "BC-COF001-893", "Cà phê Robusta rang mộc (Thùng 10kg)", 1_200_000, 1_200_000, 19, 25, 35);
     insertProd.run("MIL001", "BC-MIL001-412", "Sữa đặc chuyên pha chế (Thùng 48 lon)", 1_080_000, 1_080_000, 10, 40, 42);
     return;
   }
@@ -819,7 +819,7 @@ export function seedDemoLedger(db: DatabaseSync, preset: DemoPreset = "demo"): v
     insertPromise.run("PROM-001", "INV-001", 20_000_000, "2026-12-11", "confirmed", "Sáng 11/12 chị chuyển đợt 1 20 triệu", nowIso);
     insertPromise.run("PROM-002", "INV-001", 25_000_000, "2026-12-15", "confirmed", "Ngày 15/12 thanh toán đủ 25 triệu còn lại", nowIso);
     insertPr.run("PR-1", "INV-001", 20_000_000, "DEMO-QR-001", "pending", nowIso);
-    insertProd.run("COF001", "BC-COF001-204", "Cà phê Robusta rang mộc (Thùng 10kg)", 1_200_000, 1_200_000, 19, 25, 11);
+    insertProd.run("COF001", "BC-COF001-893", "Cà phê Robusta rang mộc (Thùng 10kg)", 1_200_000, 1_200_000, 19, 25, 11);
     insertProd.run("MIL001", "BC-MIL001-412", "Sữa đặc chuyên pha chế (Thùng 48 lon)", 1_080_000, 1_080_000, 10, 40, 36);
     return;
   }
@@ -834,7 +834,7 @@ export function seedDemoLedger(db: DatabaseSync, preset: DemoPreset = "demo"): v
     db.prepare(
       "INSERT INTO payment_events (transaction_id, reference, amount_vnd, result, invoice_id, recorded_on, created_at) VALUES ('TXN-DEMO-001', 'DEMO-QR-001', 20000000, 'recorded', 'INV-001', '2026-12-10', ?)",
     ).run(nowIso);
-    insertProd.run("COF001", "BC-COF001-204", "Cà phê Robusta rang mộc (Thùng 10kg)", 1_200_000, 1_200_000, 19, 25, 32);
+    insertProd.run("COF001", "BC-COF001-893", "Cà phê Robusta rang mộc (Thùng 10kg)", 1_200_000, 1_200_000, 19, 25, 32);
     insertProd.run("MIL001", "BC-MIL001-412", "Sữa đặc chuyên pha chế (Thùng 48 lon)", 1_080_000, 1_080_000, 10, 40, 45);
     return;
   }
@@ -850,7 +850,7 @@ export function seedDemoLedger(db: DatabaseSync, preset: DemoPreset = "demo"): v
   insertPr.run("PR-1", "INV-001", 20_000_000, "DEMO-QR-001", "pending", nowIso);
 
   const cofStock = preset === "s01_start" ? 28 : 13;
-  insertProd.run("COF001", "BC-COF001-204", "Cà phê Robusta rang mộc (Thùng 10kg)", 1_200_000, 1_200_000, 19, 25, cofStock);
+  insertProd.run("COF001", "BC-COF001-893", "Cà phê Robusta rang mộc (Thùng 10kg)", 1_200_000, 1_200_000, 19, 25, cofStock);
   insertProd.run("MIL001", "BC-MIL001-412", "Sữa đặc chuyên pha chế (Thùng 48 lon)", 1_080_000, 1_080_000, 10, 40, 40);
 
   if (preset === "demo") {
@@ -894,8 +894,9 @@ function seedInitialData(db: DatabaseSync): void {
     const isLive = modeRow?.value_json === '"live"';
     if (!isLive) {
       db.prepare(
-        "INSERT OR IGNORE INTO products (sku, barcode, name, unit_cost_vnd, unit_price_vnd, safety_stock, target_stock, stock) VALUES ('COF001', 'BC-COF001-204', 'Cà phê Robusta rang mộc (Thùng 10kg)', 1200000, 1200000, 15, 30, 13)",
+        "INSERT OR IGNORE INTO products (sku, barcode, name, unit_cost_vnd, unit_price_vnd, safety_stock, target_stock, stock) VALUES ('COF001', 'BC-COF001-893', 'Cà phê Robusta rang mộc (Thùng 10kg)', 1200000, 1200000, 19, 25, 13)",
       ).run();
+      db.prepare("UPDATE products SET barcode = 'BC-COF001-893', safety_stock = 19, target_stock = 25 WHERE sku = 'COF001' AND barcode = 'BC-COF001-204'").run();
       db.prepare(
         "INSERT OR IGNORE INTO products (sku, barcode, name, unit_cost_vnd, unit_price_vnd, safety_stock, target_stock, stock) VALUES ('MIL001', 'BC-MIL001-412', 'Sữa đặc chuyên pha chế (Thùng 48 lon)', 1080000, 1080000, 10, 40, 40)",
       ).run();

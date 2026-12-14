@@ -580,6 +580,7 @@ export function CashflowWorkspace({ initialStep = 4 }: { initialStep?: StepId })
         checks={qaChecks}
         asOf={asOf}
         onUpdateCheck={updateQaCheck}
+        onAfterQaRun={refreshAll}
       />
     </AppShell>
   );
