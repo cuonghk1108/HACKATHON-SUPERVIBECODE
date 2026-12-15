@@ -14,6 +14,7 @@ Exposes the exact two-step webhook contract required by VietQR.vn:
 """
 from __future__ import annotations
 
+import os
 from typing import Any
 
 from fastapi import APIRouter, Request, Response
@@ -35,9 +36,10 @@ router = APIRouter(tags=["VietQR.vn Official Callback"])
 
 
 def _client_ip(request: Request) -> str:
-    fwd = request.headers.get("x-forwarded-for", "").strip()
-    if fwd:
-        return fwd.split(",")[0].strip()[:64]
+    if os.getenv("TRUST_PROXY", "false").strip().lower() in ("true", "1"):
+        fwd = request.headers.get("x-forwarded-for", "").strip()
+        if fwd:
+            return fwd.split(",")[0].strip()[:64]
     return (request.client.host if request.client else "unknown")[:64]
 
 

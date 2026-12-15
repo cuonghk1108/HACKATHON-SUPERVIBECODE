@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertOctagon,
   AlertTriangle,
@@ -46,7 +46,26 @@ export function DualAdvisoryCard({
   onViewedFormula,
 }: DualAdvisoryCardProps) {
   const [formulaOpen, setFormulaOpen] = useState(false);
+  const formulaRef = useRef<HTMLDivElement>(null);
   const firstPending = pendingPromises?.[0] ?? null;
+
+  useEffect(() => {
+    if (!formulaOpen) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setFormulaOpen(false);
+    }
+    function onOutside(e: MouseEvent) {
+      if (formulaRef.current && !formulaRef.current.contains(e.target as Node)) {
+        setFormulaOpen(false);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    document.addEventListener("mousedown", onOutside);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("mousedown", onOutside);
+    };
+  }, [formulaOpen]);
 
   const primaryItem = items?.[0] ?? null;
   const baseMin = baselineForecast.length
@@ -132,12 +151,12 @@ export function DualAdvisoryCard({
         </div>
 
         {/* Formula Explanation Popover Trigger */}
-        <div className="relative">
+        <div ref={formulaRef} className="relative">
           <button
             type="button"
             onClick={toggleFormula}
             aria-expanded={formulaOpen}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#D71920]/35 bg-[#FFF5F5] px-3 py-1.5 text-[12px] font-semibold text-[#A90F16] transition hover:bg-[#FCE7E8]"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#D71920]/35 bg-[#FFF5F5] px-3 py-1.5 text-[12px] font-semibold text-[#A90F16] transition hover:bg-[#FCE7E8] cursor-pointer"
           >
             <Calculator className="h-3.5 w-3.5" />
             Giải thích công thức
@@ -148,7 +167,7 @@ export function DualAdvisoryCard({
             <div
               role="dialog"
               aria-label="Giải thích công thức ROP và đề xuất nhập hàng"
-              className="absolute right-0 top-11 z-40 w-[330px] sm:w-[370px] rounded-2xl border border-[#EAECF0] bg-white p-4 shadow-[0_12px_32px_rgba(32,33,36,0.2)]"
+              className="absolute right-0 top-11 z-40 w-[330px] max-w-[calc(100vw-2.5rem)] sm:w-[370px] rounded-2xl border border-[#EAECF0] bg-white p-4 shadow-[0_12px_32px_rgba(32,33,36,0.2)]"
             >
               <div className="flex items-center justify-between border-b border-[#EAECF0] pb-2">
                 <div className="flex items-center gap-1.5">

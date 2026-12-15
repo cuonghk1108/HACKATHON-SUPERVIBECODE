@@ -99,6 +99,12 @@ function createZipBuffer(entries: Array<{ name: string; data: Buffer }>): Buffer
   return Buffer.concat([...localParts, centralDir, eocd]);
 }
 
+const MAX_ZIP_ENTRIES = 200;
+const MAX_ZIP_ENTRY_BYTES = 15 * 1024 * 1024;
+const MAX_ZIP_TOTAL_BYTES = 30 * 1024 * 1024;
+const MAX_XLSX_COLS = 256;
+const MAX_PDF_STREAM_BYTES = 15 * 1024 * 1024;
+
 function readZipEntries(buf: Buffer): Map<string, Buffer> {
   // Locate End of Central Directory (EOCD) scanning backwards
   const minPos = Math.max(0, buf.length - 65557);
@@ -114,8 +120,12 @@ function readZipEntries(buf: Buffer): Map<string, Buffer> {
   }
 
   const totalEntries = buf.readUInt16LE(eocdPos + 10);
+  if (totalEntries > MAX_ZIP_ENTRIES) {
+    throw new Error("Tệp Excel chứa quá nhiều thành phần nén.");
+  }
   const cdOffset = buf.readUInt32LE(eocdPos + 16);
   const files = new Map<string, Buffer>();
+  let totalUncompressed = 0;
 
   let pos = cdOffset;
   for (let i = 0; i < totalEntries; i++) {
@@ -124,25 +134,43 @@ function readZipEntries(buf: Buffer): Map<string, Buffer> {
     }
     const method = buf.readUInt16LE(pos + 10);
     const compSize = buf.readUInt32LE(pos + 20);
+    const uncompSize = buf.readUInt32LE(pos + 24);
     const nameLen = buf.readUInt16LE(pos + 28);
     const extraLen = buf.readUInt16LE(pos + 30);
     const commentLen = buf.readUInt16LE(pos + 32);
     const localHeaderOffset = buf.readUInt32LE(pos + 42);
+    if (pos + 46 + nameLen > buf.length) {
+      throw new Error("Cấu trúc ZIP của tệp Excel bị hỏng.");
+    }
     const name = buf.subarray(pos + 46, pos + 46 + nameLen).toString("utf8");
     pos += 46 + nameLen + extraLen + commentLen;
 
+    if (uncompSize > MAX_ZIP_ENTRY_BYTES) {
+      throw new Error("Nội dung giải nén của tệp Excel vượt giới hạn an toàn.");
+    }
     if (localHeaderOffset + 30 > buf.length || buf.readUInt32LE(localHeaderOffset) !== 0x04034b50) {
       continue;
     }
     const lNameLen = buf.readUInt16LE(localHeaderOffset + 26);
     const lExtraLen = buf.readUInt16LE(localHeaderOffset + 28);
     const dataStart = localHeaderOffset + 30 + lNameLen + lExtraLen;
+    if (dataStart < 0 || dataStart + compSize > buf.length) {
+      throw new Error("Dữ liệu nén trong tệp Excel bị cắt cụt hoặc hỏng.");
+    }
     const compSlice = buf.subarray(dataStart, dataStart + compSize);
 
+    let extracted: Buffer | null = null;
     if (method === 0) {
-      files.set(name, Buffer.from(compSlice));
+      extracted = Buffer.from(compSlice);
     } else if (method === 8) {
-      files.set(name, zlib.inflateRawSync(compSlice));
+      extracted = zlib.inflateRawSync(compSlice, { maxOutputLength: MAX_ZIP_ENTRY_BYTES });
+    }
+    if (extracted) {
+      totalUncompressed += extracted.length;
+      if (totalUncompressed > MAX_ZIP_TOTAL_BYTES) {
+        throw new Error("Tổng dung lượng giải nén của tệp Excel vượt giới hạn an toàn.");
+      }
+      files.set(name, extracted);
     }
   }
 
@@ -337,6 +365,9 @@ export function parseXlsxBuffer(buf: Buffer): { sheetName: string; rows: Array<{
       const cBody = cellMatch[2] || "";
       const refMatch = /\br="([A-Z]+\d+)"/i.exec(cAttrs);
       const colIdx = refMatch ? colIndexFromRef(refMatch[1]) : fallbackCol;
+      if (colIdx < 0 || colIdx >= MAX_XLSX_COLS) {
+        throw new Error("Tệp Excel chứa tham chiếu cột vượt giới hạn cho phép.");
+      }
       fallbackCol = colIdx + 1;
       if (colIdx > maxCol) maxCol = colIdx;
 
@@ -585,14 +616,14 @@ export function extractTextFromPdfBuffer(buf: Buffer): string {
     let inflated = false;
 
     try {
-      textCandidate = zlib.inflateSync(Buffer.from(slice, "latin1")).toString("latin1");
+      textCandidate = zlib.inflateSync(Buffer.from(slice, "latin1"), { maxOutputLength: MAX_PDF_STREAM_BYTES }).toString("latin1");
       inflated = true;
     } catch {
       // try ASCII85 + FlateDecode (used by ReportLab)
       const a85 = decodeAscii85(slice);
       if (a85) {
         try {
-          textCandidate = zlib.inflateSync(a85).toString("latin1");
+          textCandidate = zlib.inflateSync(a85, { maxOutputLength: MAX_PDF_STREAM_BYTES }).toString("latin1");
           inflated = true;
         } catch {
           textCandidate = a85.toString("latin1");

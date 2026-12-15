@@ -170,7 +170,7 @@ export default function SuperAdminLoginPage() {
                 <PasswordInput
                   label="Mật khẩu quản trị"
                   autoComplete="current-password"
-                  placeholder="Nhập mật khẩu bảo mật cao"
+                  placeholder="Nhập mật khẩu quản trị"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   leftIcon={<Lock className="h-4 w-4" />}

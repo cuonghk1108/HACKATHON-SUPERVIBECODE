@@ -183,9 +183,13 @@ function AdminsManagementBody() {
                           className="text-[#DC2626]"
                           leftIcon={<Trash2 className="h-3.5 w-3.5" />}
                           onClick={async () => {
-                            await revokeAdminInvitation(inv.id);
-                            notify("success", "Đã thu hồi lời mời quản trị");
-                            load();
+                            try {
+                              await revokeAdminInvitation(inv.id);
+                              notify("success", "Đã thu hồi lời mời quản trị");
+                              load();
+                            } catch (err) {
+                              notify("error", "Thu hồi lời mời thất bại", (err as Error).message);
+                            }
                           }}
                         >
                           Thu hồi

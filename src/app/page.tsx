@@ -270,7 +270,7 @@ export default function HomePage() {
                     <p className="text-[11.5px] text-[#667085]">Ảnh minh họa bố cục phân tích sau đăng nhập</p>
                   </div>
                 </div>
-                <span className="rounded-full border border-[#F8C9CC] bg-[#FFF5F5] px-2.5 py-0.5 text-[11px] font-semibold text-[#A90F16]">
+                <span className="shrink-0 whitespace-nowrap rounded-full border border-[#F8C9CC] bg-[#FFF5F5] px-2.5 py-0.5 text-[11px] font-semibold text-[#A90F16]">
                   Minh họa UI
                 </span>
               </div>

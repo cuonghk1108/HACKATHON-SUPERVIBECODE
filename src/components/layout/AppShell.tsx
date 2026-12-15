@@ -87,19 +87,50 @@ export function AppShell({
 
   const profileRef = useRef<HTMLDivElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
+  const mobileProfileBtnRef = useRef<HTMLButtonElement>(null);
+  const mobileNotifBtnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     function handleOutside(e: MouseEvent) {
-      if (profileRef.current && !profileRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        profileRef.current &&
+        !profileRef.current.contains(target) &&
+        !mobileProfileBtnRef.current?.contains(target)
+      ) {
         setProfileOpen(false);
       }
-      if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
+      if (
+        notifRef.current &&
+        !notifRef.current.contains(target) &&
+        !mobileNotifBtnRef.current?.contains(target)
+      ) {
         setNotifOpen(false);
       }
     }
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setProfileOpen(false);
+        setNotifOpen(false);
+        setMobileOpen(false);
+      }
+    }
     document.addEventListener("mousedown", handleOutside);
-    return () => document.removeEventListener("mousedown", handleOutside);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
   }, []);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [mobileOpen]);
 
   const unreadCount = notifications.filter((n) => !readNotifIds[n.id]).length;
 
@@ -311,7 +342,12 @@ export function AppShell({
 
       {/* Mobile Drawer */}
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Thanh điều hướng ứng dụng"
+          className="fixed inset-0 z-50 flex lg:hidden"
+        >
           <div
             aria-hidden="true"
             onClick={() => setMobileOpen(false)}
@@ -327,51 +363,105 @@ export function AppShell({
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Sticky Top Header */}
         <header className="sticky top-0 z-30 border-b border-[#EAECF0] bg-white/95 backdrop-blur-xs">
-          <div className="flex min-h-16 flex-wrap items-center justify-between gap-2 px-4 py-2 xl:flex-nowrap lg:px-6">
-            {/* Left: Mobile Trigger + Breadcrumbs & Title */}
-            <div className="flex min-w-0 flex-1 items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setMobileOpen(true)}
-                aria-label="Mở menu điều hướng"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] border border-[#EAECF0] bg-white text-[#344054] hover:bg-[#F9FAFB] lg:hidden cursor-pointer"
-              >
-                <Menu className="h-5 w-5" />
-              </button>
+          <div className="flex min-h-16 flex-col gap-2 px-4 py-2.5 xl:flex-row xl:items-center xl:justify-between lg:px-6">
+            {/* Top Row on Mobile/Tablet: Hamburger + Breadcrumbs/Title + Always-visible Bell & Profile */}
+            <div className="flex min-w-0 flex-1 items-center justify-between gap-2.5">
+              <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
+                <button
+                  type="button"
+                  onClick={() => setMobileOpen(true)}
+                  aria-label="Mở menu điều hướng"
+                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[#EAECF0] bg-white text-[#344054] hover:bg-[#F9FAFB] lg:hidden cursor-pointer"
+                >
+                  <Menu className="h-5 w-5" />
+                </button>
 
-              <div className="min-w-0">
-                <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-[11.5px] text-[#667085]">
-                  {breadcrumbs.map((b, idx) => (
-                    <span key={`${b.label}-${idx}`} className="inline-flex items-center gap-1">
-                      {idx > 0 && <ChevronRight className="h-3 w-3 text-[#98A2B3]" />}
-                      {b.href ? (
-                        <Link href={b.href} className="hover:text-[#D71920]">
-                          {b.label}
-                        </Link>
-                      ) : (
-                        <span className="font-medium text-[#475467]">{b.label}</span>
-                      )}
-                    </span>
-                  ))}
-                </nav>
-                <h1 className="truncate text-[16px] font-bold leading-snug text-[#101828] sm:text-[18px]">
-                  {pageTitle}
-                </h1>
+                <div className="min-w-0 flex-1">
+                  <nav aria-label="Breadcrumb" className="flex items-center gap-1 overflow-hidden text-[11px] text-[#667085] sm:text-[11.5px]">
+                    {breadcrumbs.map((b, idx) => (
+                      <span key={`${b.label}-${idx}`} className="inline-flex min-w-0 items-center gap-1">
+                        {idx > 0 && <ChevronRight className="h-3 w-3 shrink-0 text-[#98A2B3]" />}
+                        {b.href ? (
+                          <Link href={b.href} className="truncate hover:text-[#D71920]">
+                            {b.label}
+                          </Link>
+                        ) : (
+                          <span className="truncate font-medium text-[#475467]">{b.label}</span>
+                        )}
+                      </span>
+                    ))}
+                  </nav>
+                  <h1 className="truncate text-[15.5px] font-bold leading-snug text-[#101828] sm:text-[18px]">
+                    {pageTitle}
+                  </h1>
+                </div>
+              </div>
+
+              {/* Mobile/Tablet Notification & Profile (always in-viewport on 360px-1279px) */}
+              <div className="flex shrink-0 items-center gap-1.5 xl:hidden">
+                <div className="relative">
+                  <button
+                    ref={mobileNotifBtnRef}
+                    type="button"
+                    onClick={() => {
+                      setProfileOpen(false);
+                      setNotifOpen((v) => !v);
+                    }}
+                    aria-label="Trung tâm cảnh báo tài chính"
+                    aria-expanded={notifOpen}
+                    className="relative inline-flex h-9 w-9 items-center justify-center rounded-[10px] border border-[#EAECF0] bg-white text-[#475467] transition hover:bg-[#F9FAFB] hover:text-[#101828] cursor-pointer"
+                  >
+                    <Bell className="h-4 w-4" />
+                    {unreadCount > 0 && (
+                      <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#D71920] px-1 text-[10px] font-bold text-white">
+                        {unreadCount}
+                      </span>
+                    )}
+                  </button>
+                </div>
+
+                <div className="relative">
+                  <button
+                    ref={mobileProfileBtnRef}
+                    type="button"
+                    onClick={() => {
+                      setNotifOpen(false);
+                      setProfileOpen((v) => !v);
+                    }}
+                    aria-label="Menu hồ sơ cá nhân"
+                    aria-expanded={profileOpen}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-[#EAECF0] bg-white pl-1.5 pr-2 text-left transition hover:bg-[#F9FAFB] cursor-pointer"
+                  >
+                    {user.avatar_url ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={user.avatar_url}
+                        alt={user.full_name}
+                        className="h-6 w-6 rounded-full object-cover"
+                      />
+                    ) : (
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#D71920] text-[11px] font-bold text-white">
+                        {(user.full_name || "U").slice(0, 1).toUpperCase()}
+                      </span>
+                    )}
+                    <ChevronDown className="h-3.5 w-3.5 text-[#667085]" />
+                  </button>
+                </div>
               </div>
             </div>
 
-            {/* Right: Optional Contextual Toolbar + Notifications + Profile Dropdown */}
-            <div className="flex shrink-0 flex-wrap items-center gap-1.5 xl:flex-nowrap">
+            {/* Right: Contextual Toolbar + Desktop Notifications + Desktop Profile Dropdown */}
+            <div className={`max-w-full flex-wrap items-center gap-1.5 xl:flex xl:shrink-0 xl:flex-nowrap ${headerActions ? "flex" : "hidden"}`}>
               {headerActions}
 
-              {/* Notification Center */}
+              {/* Notification Center (Desktop anchor + shared popover container) */}
               <div ref={notifRef} className="relative">
                 <button
                   type="button"
                   onClick={() => setNotifOpen((v) => !v)}
                   aria-label="Trung tâm cảnh báo tài chính"
                   aria-expanded={notifOpen}
-                  className="relative inline-flex h-9 w-9 items-center justify-center rounded-[10px] border border-[#EAECF0] bg-white text-[#475467] transition hover:bg-[#F9FAFB] hover:text-[#101828] cursor-pointer"
+                  className="relative hidden h-9 w-9 items-center justify-center rounded-[10px] border border-[#EAECF0] bg-white text-[#475467] transition hover:bg-[#F9FAFB] hover:text-[#101828] xl:inline-flex cursor-pointer"
                 >
                   <Bell className="h-4 w-4" />
                   {unreadCount > 0 && (
@@ -382,7 +472,7 @@ export function AppShell({
                 </button>
 
                 {notifOpen && (
-                  <div className="absolute right-0 top-11 z-50 w-[320px] sm:w-[360px] rounded-[12px] border border-[#EAECF0] bg-white p-3.5 shadow-[0_12px_28px_-4px_rgba(16,24,40,0.14)]">
+                  <div className="fixed right-4 top-16 z-50 w-[320px] max-w-[calc(100vw-2rem)] rounded-[12px] border border-[#EAECF0] bg-white p-3.5 shadow-[0_12px_28px_-4px_rgba(16,24,40,0.14)] sm:w-[360px] xl:absolute xl:right-0 xl:top-11">
                     <div className="flex items-center justify-between border-b border-[#F2F4F7] pb-2.5">
                       <span className="text-[13.5px] font-bold text-[#101828]">Cảnh báo Tài chính</span>
                       {notifications.length > 0 && (
@@ -449,13 +539,13 @@ export function AppShell({
                 )}
               </div>
 
-              {/* Profile Dropdown */}
+              {/* Profile Dropdown (Desktop anchor + shared menu container) */}
               <div ref={profileRef} className="relative">
                 <button
                   type="button"
                   onClick={() => setProfileOpen((v) => !v)}
                   aria-expanded={profileOpen}
-                  className="inline-flex h-9 items-center gap-2 rounded-[10px] border border-[#EAECF0] bg-white pl-1.5 pr-2.5 text-left transition hover:bg-[#F9FAFB] cursor-pointer"
+                  className="hidden h-9 items-center gap-2 rounded-[10px] border border-[#EAECF0] bg-white pl-1.5 pr-2.5 text-left transition hover:bg-[#F9FAFB] xl:inline-flex cursor-pointer"
                 >
                   {user.avatar_url ? (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -469,14 +559,18 @@ export function AppShell({
                       {(user.full_name || "U").slice(0, 1).toUpperCase()}
                     </span>
                   )}
-                  <span className="hidden max-w-[120px] truncate text-[13px] font-semibold text-[#101828] sm:inline">
+                  <span className="max-w-[120px] truncate text-[13px] font-semibold text-[#101828]">
                     {user.full_name}
                   </span>
                   <ChevronDown className="h-3.5 w-3.5 text-[#667085]" />
                 </button>
 
                 {profileOpen && (
-                  <div className="absolute right-0 top-11 z-50 w-60 rounded-[12px] border border-[#EAECF0] bg-white p-1.5 shadow-[0_12px_28px_-4px_rgba(16,24,40,0.14)]">
+                  <div
+                    role="menu"
+                    aria-label="Menu tài khoản"
+                    className="fixed right-4 top-16 z-50 w-60 max-w-[calc(100vw-2rem)] rounded-[12px] border border-[#EAECF0] bg-white p-1.5 shadow-[0_12px_28px_-4px_rgba(16,24,40,0.14)] xl:absolute xl:right-0 xl:top-11"
+                  >
                     <div className="border-b border-[#F2F4F7] px-3 py-2.5">
                       <p className="truncate text-[13.5px] font-bold text-[#101828]">{user.full_name}</p>
                       <p className="truncate text-[12px] text-[#667085]">

@@ -6,6 +6,7 @@ services:
     restart: unless-stopped
     environment:
       APP_ENV: production
+      TRUST_PROXY: "true"
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
       CASHFLOW_DB_PATH: /app/backend/data/cashflow-prod.sqlite3
       CASHFLOW_INIT: ${CASHFLOW_INIT:-demo}

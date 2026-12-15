@@ -172,13 +172,21 @@ function LoginFormContent() {
 
         {formError && (
           <Alert
-            tone={callbackCode === "oauth_cancelled" ? "warning" : "danger"}
+            tone={
+              callbackCode === "oauth_cancelled"
+                ? "warning"
+                : callbackCode === "pending_approval"
+                  ? "info"
+                  : "danger"
+            }
             title={
               callbackCode === "account_conflict"
                 ? "Phát hiện xung đột tài khoản"
                 : callbackCode === "oauth_cancelled"
                   ? "Đã hủy xác thực Google"
-                  : "Không thể đăng nhập"
+                  : callbackCode === "pending_approval"
+                    ? "Tài khoản đang chờ phê duyệt"
+                    : "Không thể đăng nhập"
             }
             className="mb-5"
           >
@@ -268,7 +276,7 @@ function LoginFormContent() {
               <code className="rounded bg-[#F2F4F7] px-1 py-0.5 font-mono text-[11px] text-[#344054]">
                 GOOGLE_CLIENT_SECRET
               </code>{" "}
-              trong <code className="rounded bg-[#F2F4F7] px-1 py-0.5 font-mono text-[11px]">backend/.env</code>.
+              trong tệp biến môi trường (<code className="rounded bg-[#F2F4F7] px-1 py-0.5 font-mono text-[11px]">.env.local</code> hoặc <code className="rounded bg-[#F2F4F7] px-1 py-0.5 font-mono text-[11px]">backend/.env</code>).
             </p>
           )}
         </div>

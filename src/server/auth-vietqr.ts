@@ -6,6 +6,7 @@ import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import {
   buildCookieHeader,
+  checkRateLimit,
   clientIp,
   env,
   getDb,
@@ -14,6 +15,7 @@ import {
   isValidEmail,
   normalizeEmail,
   nowUtcIso,
+  parseBoundedInt,
   parseCookies,
   parseDeviceLabel,
   randomHex,
@@ -32,6 +34,53 @@ const GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 const GOOGLE_JWKS_URI = "https://www.googleapis.com/oauth2/v3/certs";
 const GOOGLE_SCOPES = "openid email profile";
 const VALID_TEMPLATES = new Set(["compact2", "compact", "qr_only", "print"]);
+const ALLOWED_FRONTEND_ORIGINS = new Set([
+  "http://localhost:3000",
+  "http://127.0.0.1:3000",
+  "https://cashflowguardai.click",
+  "https://www.cashflowguardai.click",
+]);
+
+function sanitizeFrontendOrigin(origin: string | null | undefined): string {
+  const defaultOrigin = (env("FRONTEND_URL") || env("APP_URL") || "https://cashflowguardai.click").replace(/\/$/, "");
+  const allowed = new Set<string>(ALLOWED_FRONTEND_ORIGINS);
+  if (defaultOrigin) allowed.add(defaultOrigin);
+  for (const k of ["APP_URL", "FRONTEND_URL", "FRONTEND_ORIGIN"]) {
+    const v = env(k).replace(/\/$/, "");
+    if (v) allowed.add(v);
+  }
+  for (const item of env("CORS_ORIGINS").split(",")) {
+    const c = item.trim().replace(/\/$/, "");
+    if (c) allowed.add(c);
+  }
+  if (!origin) return defaultOrigin;
+  const cleaned = origin.trim().replace(/\/$/, "");
+  return allowed.has(cleaned) ? cleaned : defaultOrigin;
+}
+
+function getPublicZaloStatus() {
+  const appId = env("ZALO_APP_ID");
+  const appSecret = env("ZALO_APP_SECRET");
+  const accessToken = env("ZALO_OA_ACCESS_TOKEN");
+  const refreshToken = env("ZALO_OA_REFRESH_TOKEN");
+  const oaId = env("ZALO_OA_ID");
+  const publicBase = env("APP_URL", "https://cashflowguardai.click").replace(/\/$/, "");
+  const redirectUri = env("ZALO_REDIRECT_URI", `${publicBase}/api/zalo/oauth/callback`);
+  const warnings: string[] = [];
+  if (!appId) warnings.push("Chưa cấu hình ZALO_APP_ID.");
+  if (!appSecret) warnings.push("Chưa cấu hình ZALO_APP_SECRET.");
+  if (appId && appSecret && appId === appSecret) warnings.push("ZALO_APP_SECRET đang trùng ZALO_APP_ID.");
+  return {
+    configured: Boolean(appId && appSecret),
+    app_id: appId || null,
+    secret_configured: Boolean(appSecret),
+    has_access_token: Boolean(accessToken),
+    has_refresh_token: Boolean(refreshToken),
+    oa_id: oaId || null,
+    redirect_uri: redirectUri,
+    warnings,
+  };
+}
 
 const FALLBACK_VN_BANKS = [
   { id: 43, code: "VCB", bin: "970436", shortName: "Vietcombank", name: "Ngân hàng TMCP Ngoại Thương Việt Nam", logo: "https://cdn.vietqr.io/img/VCB.png" },
@@ -185,17 +234,21 @@ function formatPublicUser(userRow: Record<string, unknown>, authMethod = "passwo
     .prepare("SELECT provider, provider_user_id, provider_email, provider_email_verified, provider_name, provider_avatar, linked_at FROM auth_providers WHERE user_id = ?")
     .all(uid) as Array<Record<string, unknown>>;
   const google = providers.find((p) => p.provider === "google");
+  const zaloProv = providers.find((p) => p.provider === "zalo");
   const bank = db
     .prepare("SELECT bank_code, bank_bin, bank_short_name, bank_name, bank_logo, account_number, account_name, template, updated_at FROM user_bank_accounts WHERE user_id = ?")
     .get(uid) as Record<string, unknown> | undefined;
   const hasPassword = Boolean(userRow.password_hash);
-  const methodCount = (hasPassword ? 1 : 0) + (google ? 1 : 0);
+  const methodCount = (hasPassword ? 1 : 0) + (google ? 1 : 0) + (zaloProv ? 1 : 0);
+  const fullName = String(userRow.full_name || "Người dùng CashFlow Guard AI");
+  const oaConnected = Boolean(env("ZALO_OA_ACCESS_TOKEN"));
 
   return {
     id: uid,
     email: userRow.email || null,
     email_verified: Boolean(userRow.email_verified),
-    full_name: String(userRow.full_name || "Người dùng CashFlow Guard AI"),
+    full_name: fullName,
+    display_name: fullName,
     avatar_url: userRow.avatar_url || null,
     role: String(userRow.role || "user"),
     status: String(userRow.status || "active"),
@@ -204,20 +257,31 @@ function formatPublicUser(userRow: Record<string, unknown>, authMethod = "passwo
     created_at: String(userRow.created_at || nowUtcIso()),
     last_login_at: userRow.last_login_at || null,
     bank_account: bank || null,
+    zalo_id: zaloProv ? String(zaloProv.provider_user_id) : "",
+    auth_scope: authMethod === "zalo" ? "user" : "user",
+    oa_id: env("ZALO_OA_ID") || null,
+    zalo_oa_connected: oaConnected,
     connections: {
       google: {
+        connected: Boolean(google),
         linked: Boolean(google),
         email: google?.provider_email || null,
+        name: google?.provider_name || null,
         linked_at: google?.linked_at || null,
         can_unlink: Boolean(google) && methodCount > 1,
       },
       email_password: {
+        configured: hasPassword,
         enabled: hasPassword,
         email: userRow.email || null,
         verified: Boolean(userRow.email_verified),
       },
       zalo: {
-        oa_connected: Boolean(env("ZALO_OA_ACCESS_TOKEN")),
+        connected: Boolean(zaloProv),
+        zalo_id: zaloProv ? String(zaloProv.provider_user_id) : null,
+        name: zaloProv ? String(zaloProv.provider_name || "") || null : null,
+        linked_at: zaloProv?.linked_at || null,
+        oa_connected: oaConnected,
       },
     },
   };
@@ -267,6 +331,45 @@ export function loadActiveUserSession(req: Request) {
   };
 }
 
+function getAllowedGoogleRedirectUris(): Set<string> {
+  const defaultOrigin = (env("FRONTEND_URL") || env("APP_URL") || "https://cashflowguardai.click").replace(/\/$/, "");
+  const allowed = new Set<string>([
+    `${defaultOrigin}/api/auth/google/callback`,
+    "https://cashflowguardai.click/api/auth/google/callback",
+    "https://www.cashflowguardai.click/api/auth/google/callback",
+    "http://localhost:3000/api/auth/google/callback",
+    "http://127.0.0.1:3000/api/auth/google/callback",
+    "http://localhost:8000/api/auth/google/callback",
+    "http://127.0.0.1:8000/api/auth/google/callback",
+  ]);
+  const configuredRedirect = env("GOOGLE_REDIRECT_URI");
+  if (configuredRedirect) allowed.add(configuredRedirect);
+  for (const k of ["APP_URL", "FRONTEND_URL", "FRONTEND_ORIGIN", "BACKEND_URL"]) {
+    const v = env(k).replace(/\/$/, "");
+    if (v) allowed.add(`${v}/api/auth/google/callback`);
+  }
+  for (const item of env("GOOGLE_ALLOWED_REDIRECT_URIS").split(",")) {
+    const c = item.trim();
+    if (c) allowed.add(c);
+  }
+  return allowed;
+}
+
+function isIpBlocked(ip: string): boolean {
+  const db = getDb();
+  const blocked = db.prepare("SELECT expires_at FROM blocked_ips WHERE ip_address = ?").get(ip) as { expires_at?: string | null } | undefined;
+  return Boolean(blocked && (!blocked.expires_at || blocked.expires_at > nowUtcIso()));
+}
+
+function revokeSessionByRawToken(rawToken: string | undefined) {
+  if (!rawToken) return;
+  const db = getDb();
+  db.prepare("UPDATE user_sessions SET revoked_at = ? WHERE token_sha256 = ? AND revoked_at IS NULL").run(
+    nowUtcIso(),
+    sha256Hex(rawToken),
+  );
+}
+
 function createUserSession(
   userId: string,
   authMethod: string,
@@ -274,6 +377,11 @@ function createUserSession(
   rememberMe = false,
 ) {
   const db = getDb();
+  // Session fixation protection: revoke any pre-existing session cookie token on new auth
+  const prevCookies = parseCookies(req);
+  if (prevCookies[USER_COOKIE_NAME]) {
+    revokeSessionByRawToken(prevCookies[USER_COOKIE_NAME]);
+  }
   const rawToken = randomToken(36);
   const csrfToken = randomToken(24);
   const sessionId = `SES-${randomHex(8)}`;
@@ -301,41 +409,174 @@ function requireCsrf(req: Request, session: NonNullable<ReturnType<typeof loadAc
   return null;
 }
 
+export class GoogleOAuthError extends Error {
+  status: number;
+  code: string;
+  constructor(message: string, status = 401, code = "google_auth_error") {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+function parseCacheMaxAge(cacheControl: string | null): number {
+  if (!cacheControl) return 3600;
+  const m = cacheControl.match(/max-age=(\d+)/i);
+  if (!m) return 3600;
+  return Math.max(60, Math.min(Number(m[1]) || 3600, 86400));
+}
+
+async function fetchGoogleJwks(forceRefresh = false): Promise<Array<Record<string, unknown>>> {
+  if (!forceRefresh && _jwksCache.keys.length && Date.now() < _jwksCache.expiresAt) {
+    return _jwksCache.keys;
+  }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const r = await fetch(GOOGLE_JWKS_URI, { cache: "no-store", signal: AbortSignal.timeout(10000) });
+      if (r.ok) {
+        const data = (await r.json()) as { keys?: Array<Record<string, unknown>> };
+        const keys = Array.isArray(data.keys) ? data.keys : [];
+        if (!keys.length) throw new GoogleOAuthError("Google JWKS không chứa khóa công khai hợp lệ.", 502, "jwks_empty");
+        const maxAge = parseCacheMaxAge(r.headers.get("cache-control"));
+        _jwksCache = { keys, expiresAt: Date.now() + maxAge * 1000 };
+        return keys;
+      }
+      if (r.status >= 500 && attempt === 0) continue;
+      throw new GoogleOAuthError(`Không tải được khóa xác minh Google JWKS (HTTP ${r.status}).`, 502, "jwks_fetch_failed");
+    } catch (err) {
+      if (err instanceof GoogleOAuthError) throw err;
+      if (attempt === 0) continue;
+      throw new GoogleOAuthError("Không thể kết nối máy chủ khóa công khai Google để xác minh chữ ký token.", 503, "jwks_network_error");
+    }
+  }
+  throw new GoogleOAuthError("Không tải được Google JWKS.", 503, "jwks_network_error");
+}
+
 // --- Google OAuth RS256 JWKS Verification ---
-async function verifyGoogleIdToken(idToken: string, expectedNonce: string | null) {
-  const parts = idToken.split(".");
-  if (parts.length !== 3) throw new Error("ID Token không hợp lệ.");
-  const header = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8"));
-  const claims = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
-  if (header.alg !== "RS256" || !header.kid) throw new Error("Thuật toán chữ ký Google không hợp lệ.");
-
-  if (Date.now() > _jwksCache.expiresAt || !_jwksCache.keys.length) {
-    const r = await fetch(GOOGLE_JWKS_URI, { cache: "no-store" });
-    if (!r.ok) throw new Error("Không tải được Google JWKS.");
-    const data = (await r.json()) as { keys?: Array<Record<string, unknown>> };
-    _jwksCache = { keys: data.keys || [], expiresAt: Date.now() + 3600 * 1000 };
+export async function verifyGoogleIdToken(
+  idToken: string,
+  expectedNonce: string | null,
+  options?: {
+    expectedAudience?: string;
+    jwksOverride?: Array<Record<string, unknown>>;
+    nowTs?: number;
+    leewaySeconds?: number;
+  },
+) {
+  const audience = (options?.expectedAudience || env("GOOGLE_CLIENT_ID")).trim();
+  if (!audience) {
+    throw new GoogleOAuthError("Chưa cấu hình GOOGLE_CLIENT_ID để xác minh Google ID Token.", 503, "google_not_configured");
   }
-  let jwk = _jwksCache.keys.find((k) => k.kid === header.kid);
+  const token = String(idToken || "").trim();
+  const parts = token.split(".");
+  if (parts.length !== 3) {
+    throw new GoogleOAuthError("Google ID Token không đúng định dạng JWT 3 phần.", 401, "invalid_token_format");
+  }
+  let header: Record<string, unknown>;
+  let claims: Record<string, unknown>;
+  try {
+    header = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8"));
+    claims = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+  } catch {
+    throw new GoogleOAuthError("Không đọc được header/payload của Google ID Token.", 401, "invalid_token_json");
+  }
+  if (!header || typeof header !== "object" || !claims || typeof claims !== "object") {
+    throw new GoogleOAuthError("Cấu trúc Google ID Token không hợp lệ.", 401, "invalid_token_structure");
+  }
+  if (header.alg !== "RS256") {
+    throw new GoogleOAuthError("Thuật toán ký token không được chấp nhận (yêu cầu RS256).", 401, "invalid_alg");
+  }
+  if (typeof header.kid !== "string" || !header.kid.trim()) {
+    throw new GoogleOAuthError("Google ID Token thiếu khóa định danh (kid).", 401, "missing_kid");
+  }
+
+  let jwk: Record<string, unknown> | undefined;
+  if (options?.jwksOverride) {
+    jwk = options.jwksOverride.find((k) => k.kid === header.kid);
+  } else {
+    const keys = await fetchGoogleJwks(false);
+    jwk = keys.find((k) => k.kid === header.kid);
+    if (!jwk) {
+      const refreshed = await fetchGoogleJwks(true);
+      jwk = refreshed.find((k) => k.kid === header.kid);
+    }
+  }
   if (!jwk) {
-    const r = await fetch(GOOGLE_JWKS_URI, { cache: "no-store" });
-    const data = (await r.json()) as { keys?: Array<Record<string, unknown>> };
-    _jwksCache = { keys: data.keys || [], expiresAt: Date.now() + 3600 * 1000 };
-    jwk = _jwksCache.keys.find((k) => k.kid === header.kid);
+    throw new GoogleOAuthError("Không tìm thấy khóa công khai Google khớp với ID Token.", 401, "unknown_kid");
   }
-  if (!jwk) throw new Error("Không tìm thấy khóa công khai Google phù hợp.");
 
-  const pubKey = crypto.createPublicKey({ key: jwk as Record<string, unknown>, format: "jwk" });
-  const ok = crypto.verify("RSA-SHA256", Buffer.from(`${parts[0]}.${parts[1]}`), pubKey, Buffer.from(parts[2], "base64url"));
-  if (!ok) throw new Error("Chữ ký Google ID Token không hợp lệ.");
+  let ok = false;
+  try {
+    const pubKey = crypto.createPublicKey({ key: jwk, format: "jwk" });
+    ok = crypto.verify("RSA-SHA256", Buffer.from(`${parts[0]}.${parts[1]}`), pubKey, Buffer.from(parts[2], "base64url"));
+  } catch {
+    ok = false;
+  }
+  if (!ok) {
+    throw new GoogleOAuthError("Chữ ký mật mã của Google ID Token không hợp lệ.", 401, "invalid_signature");
+  }
 
-  const now = Math.floor(Date.now() / 1000);
-  const clientId = env("GOOGLE_CLIENT_ID");
-  if (!["https://accounts.google.com", "accounts.google.com"].includes(String(claims.iss))) throw new Error("Sai issuer Google.");
-  if (String(claims.aud) !== clientId) throw new Error("Sai audience Google.");
-  if (Number(claims.exp || 0) <= now - 30) throw new Error("Google ID Token đã hết hạn.");
-  if (expectedNonce && String(claims.nonce || "") !== expectedNonce) throw new Error("Sai nonce xác thực Google.");
-  if (!claims.sub || !claims.email) throw new Error("Thiếu thông tin định danh Google.");
-  return claims as { sub: string; email: string; email_verified?: boolean; name?: string; picture?: string };
+  if (!["https://accounts.google.com", "accounts.google.com"].includes(String(claims.iss || ""))) {
+    throw new GoogleOAuthError("Issuer của Google ID Token không hợp lệ.", 401, "invalid_issuer");
+  }
+
+  const aud = claims.aud;
+  if (Array.isArray(aud)) {
+    if (!aud.includes(audience)) {
+      throw new GoogleOAuthError("Audience của Google ID Token không khớp ứng dụng.", 401, "invalid_audience");
+    }
+    if (claims.azp && String(claims.azp) !== audience) {
+      throw new GoogleOAuthError("Authorized party (azp) của Google ID Token không khớp ứng dụng.", 401, "invalid_azp");
+    }
+  } else if (typeof aud === "string") {
+    if (aud !== audience) {
+      throw new GoogleOAuthError("Audience của Google ID Token không khớp ứng dụng.", 401, "invalid_audience");
+    }
+  } else {
+    throw new GoogleOAuthError("Google ID Token thiếu claim audience.", 401, "missing_audience");
+  }
+
+  const now = options?.nowTs ?? Math.floor(Date.now() / 1000);
+  const leeway = options?.leewaySeconds ?? 60;
+  if (typeof claims.exp !== "number" || typeof claims.iat !== "number") {
+    throw new GoogleOAuthError("Google ID Token thiếu thời gian phát hành hoặc hết hạn.", 401, "missing_timestamps");
+  }
+  if (Math.floor(claims.exp) <= now - leeway) {
+    throw new GoogleOAuthError("Google ID Token đã hết hạn. Vui lòng thử đăng nhập lại.", 401, "token_expired");
+  }
+  if (Math.floor(claims.iat) > now + leeway) {
+    throw new GoogleOAuthError("Thời gian phát hành Google ID Token không hợp lệ.", 401, "invalid_iat");
+  }
+
+  if (expectedNonce !== null) {
+    const tokenNonce = typeof claims.nonce === "string" ? claims.nonce : "";
+    const a = Buffer.from(tokenNonce, "utf8");
+    const b = Buffer.from(expectedNonce, "utf8");
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      throw new GoogleOAuthError("OIDC nonce không khớp phiên xác thực.", 401, "invalid_nonce");
+    }
+  }
+
+  const sub = String(claims.sub || "").trim();
+  const email = normalizeEmail(String(claims.email || ""));
+  const emailVerified = claims.email_verified === true;
+  if (!sub) throw new GoogleOAuthError("Google ID Token thiếu định danh người dùng (sub).", 401, "missing_sub");
+  if (!email) throw new GoogleOAuthError("Google không cung cấp địa chỉ email cho tài khoản này.", 400, "missing_email");
+  if (!emailVerified) {
+    throw new GoogleOAuthError(
+      "Email Google chưa được xác minh. CashFlow Guard AI yêu cầu tài khoản Google đã xác minh email để đảm bảo an toàn tài chính.",
+      403,
+      "email_not_verified",
+    );
+  }
+
+  return {
+    sub,
+    email,
+    email_verified: true,
+    name: String(claims.name || email.split("@")[0]).trim(),
+    picture: claims.picture ? String(claims.picture).trim() : null,
+  };
 }
 
 // --- VietQR.vn Official Callback HS256 JWT ---
@@ -378,7 +619,28 @@ function verifyVietQrCallbackBearer(authHeader: string | null): boolean {
   }
 }
 
+function verifyOptionalVietQrSignature(params: {
+  bankAccount: string;
+  amountVnd: number;
+  txId: string;
+  refNum: string;
+  providedSign: string | null;
+}): boolean {
+  const signSecret = env("VIETQR_CALLBACK_SIGN_SECRET");
+  if (!signSecret) return true;
+  if (!params.providedSign) return false;
+  const canonical = `${params.bankAccount}|${params.amountVnd}|${params.txId}|${params.refNum}`;
+  const expected = crypto.createHmac("sha256", signSecret).update(canonical, "utf8").digest("hex").toLowerCase();
+  const got = params.providedSign.trim().toLowerCase();
+  if (got.length !== expected.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(got, "utf8"), Buffer.from(expected, "utf8"));
+}
+
 export async function handleVietQrTokenGenerate(req: Request): Promise<NextResponse> {
+  const ip = clientIp(req);
+  if (!checkRateLimit(`vietqr_token:${ip}`, 60, 60)) {
+    return jsonRes({ status: "FAILED", message: "RATE_LIMIT_EXCEEDED" }, 429);
+  }
   const user = env("VIETQR_CALLBACK_USERNAME");
   const pass = env("VIETQR_CALLBACK_PASSWORD");
   if (!user || !pass) return jsonRes({ status: "FAILED", message: "CALLBACK_NOT_CONFIGURED" }, 503);
@@ -400,6 +662,10 @@ export async function handleVietQrTokenGenerate(req: Request): Promise<NextRespo
 }
 
 export async function handleVietQrTransactionSync(req: Request): Promise<NextResponse> {
+  const ip = clientIp(req);
+  if (!checkRateLimit(`vietqr_sync:${ip}`, 120, 60)) {
+    return jsonRes({ error: true, errorReason: "RATE_LIMIT_EXCEEDED", toastMessage: "Too many callback requests", object: null }, 429);
+  }
   if (!env("VIETQR_CALLBACK_USERNAME") || !env("VIETQR_CALLBACK_PASSWORD")) {
     return jsonRes({ error: true, errorReason: "CALLBACK_NOT_CONFIGURED", toastMessage: "Callback chưa cấu hình", object: null }, 503);
   }
@@ -413,10 +679,24 @@ export async function handleVietQrTransactionSync(req: Request): Promise<NextRes
   const transType = String(body.transType || "C").trim().toUpperCase();
   const content = String(body.content || "");
   const orderId = String(body.orderId || "").trim();
-  const bankAcc = String(body.bankaccount || "").replace(/\s+/g, "");
+  const bankAccRaw = String(body.bankaccount || "").trim();
+  const bankAcc = bankAccRaw.replace(/\s+/g, "");
   const masked = bankAcc.length > 4 ? `****${bankAcc.slice(-4)}` : bankAcc ? "****" : "—";
-  if (!txId || amount <= 0) {
+  if (!txId || !Number.isSafeInteger(amount) || amount <= 0) {
     return jsonRes({ error: true, errorReason: "INVALID_PARAM", toastMessage: "Invalid transactionid or amount", object: null }, 400);
+  }
+
+  const providedSign = typeof body.sign === "string" ? body.sign : null;
+  if (!verifyOptionalVietQrSignature({ bankAccount: bankAccRaw, amountVnd: amount, txId, refNum, providedSign })) {
+    const db = getDb();
+    recordSecurityEvent(db, {
+      user_id: null,
+      event_type: "vietqr_sync_invalid_signature",
+      severity: "danger",
+      description: `Chữ ký sign của callback VietQR.vn không hợp lệ (tx=${txId}).`,
+      ip_address: ip,
+    });
+    return jsonRes({ error: true, errorReason: "INVALID_SIGNATURE", toastMessage: "Invalid callback payload signature", object: null }, 401);
   }
 
   const db = getDb();
@@ -424,58 +704,103 @@ export async function handleVietQrTransactionSync(req: Request): Promise<NextRes
   const nowIso = nowUtcIso();
   const recDate = nowIso.slice(0, 10);
 
-  if (transType !== "C") {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    if (transType !== "C") {
+      db.prepare(
+        `INSERT INTO vietqr_callback_logs (ref_transaction_id, transaction_id, reference_number, order_id, matched_reference, invoice_id, bank_account_masked, amount_vnd, trans_type, content, transaction_time_ms, reconcile_result, error_reason, ip_address, created_at)
+         VALUES (?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, 'ignored_debit', '000', ?, ?)`,
+      ).run(refTxId, txId, refNum, orderId, masked, amount, transType, content.slice(0, 250), Number(body.transactiontime || 0) || null, ip, nowIso);
+      db.exec("COMMIT");
+      return jsonRes({ error: false, errorReason: "000", toastMessage: "Debit acknowledged", object: { reftransactionid: refTxId } });
+    }
+
+    const seen = db.prepare("SELECT result, reference, invoice_id FROM payment_events WHERE transaction_id = ?").get(txId) as
+      | { result: string; reference: string; invoice_id: string | null }
+      | undefined;
+    if (seen) {
+      db.prepare(
+        `INSERT INTO vietqr_callback_logs (ref_transaction_id, transaction_id, reference_number, order_id, matched_reference, invoice_id, bank_account_masked, amount_vnd, trans_type, content, transaction_time_ms, reconcile_result, error_reason, ip_address, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'C', ?, ?, 'duplicate', '000', ?, ?)`,
+      ).run(refTxId, txId, refNum, orderId, seen.reference, seen.invoice_id, masked, amount, content.slice(0, 250), Number(body.transactiontime || 0) || null, ip, nowIso);
+      db.exec("COMMIT");
+      return jsonRes({ error: false, errorReason: "000", toastMessage: "Duplicate ignored", object: { reftransactionid: refTxId } });
+    }
+
+    const refMatches = `${orderId} ${content}`.toUpperCase().match(/(DEMO-QR-\d+|QR-[A-Z0-9-]+)/);
+    const candidateRef = refMatches ? refMatches[1] : orderId.toUpperCase();
+    const pr = candidateRef
+      ? (db.prepare("SELECT * FROM payment_requests WHERE UPPER(reference) = ?").get(candidateRef) as Record<string, unknown> | undefined)
+      : undefined;
+
+    let result = "unknown_reference";
+    const matchedRef = pr ? String(pr.reference) : candidateRef || "UNKNOWN";
+    const invoiceId = pr ? String(pr.invoice_id) : null;
+
+    if (pr) {
+      if (pr.status !== "pending") result = "request_closed";
+      else if (Number(pr.amount_vnd) !== amount) result = "amount_mismatch";
+      else {
+        const bill = db.prepare("SELECT amount_vnd, status FROM bills WHERE bill_id = ? AND direction = 'receivable'").get(String(pr.invoice_id)) as
+          | { amount_vnd: number; status: string }
+          | undefined;
+        const paidRow = db.prepare("SELECT COALESCE(SUM(amount_vnd), 0) AS total FROM payment_events WHERE invoice_id = ? AND result = 'recorded'").get(String(pr.invoice_id)) as
+          | { total: number }
+          | undefined;
+        const rem = bill ? Number(bill.amount_vnd) - Number(paidRow?.total || 0) : 0;
+        result = !bill || bill.status === "paid" || amount > rem ? "amount_mismatch" : "recorded";
+      }
+    }
+
+    db.prepare(
+      "INSERT INTO payment_events (transaction_id, reference, amount_vnd, result, invoice_id, recorded_on, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    ).run(txId, matchedRef, amount, result, invoiceId, recDate, nowIso);
+
+    if (result === "amount_mismatch" && pr) {
+      db.prepare("UPDATE payment_requests SET status = 'needs_review' WHERE request_id = ?").run(String(pr.request_id));
+    } else if (result === "recorded" && pr) {
+      db.prepare("UPDATE payment_requests SET status = 'paid' WHERE request_id = ?").run(String(pr.request_id));
+      db.prepare("UPDATE accounts SET balance_vnd = balance_vnd + ?, updated_at = ? WHERE id = 1").run(amount, nowIso);
+      // Mark matching confirmed promise(s) as received so forecast never double-counts cash
+      let remainingToSettle = amount;
+      const openPromises = db
+        .prepare("SELECT promise_id, amount_vnd FROM promises WHERE bill_id = ? AND status = 'confirmed' ORDER BY due_date ASC, promise_id ASC")
+        .all(String(pr.invoice_id)) as Array<{ promise_id: string; amount_vnd: number }>;
+      const exactMatch = openPromises.find((p) => Number(p.amount_vnd) === amount);
+      if (exactMatch) {
+        db.prepare("UPDATE promises SET status = 'received' WHERE promise_id = ?").run(exactMatch.promise_id);
+      } else {
+        for (const p of openPromises) {
+          if (remainingToSettle <= 0) break;
+          const pAmt = Number(p.amount_vnd);
+          if (remainingToSettle >= pAmt) {
+            db.prepare("UPDATE promises SET status = 'received' WHERE promise_id = ?").run(p.promise_id);
+            remainingToSettle -= pAmt;
+          }
+        }
+      }
+      const paidTotal = (
+        db.prepare("SELECT COALESCE(SUM(amount_vnd), 0) AS total FROM payment_events WHERE invoice_id = ? AND result = 'recorded'").get(String(pr.invoice_id)) as {
+          total: number;
+        }
+      ).total;
+      const billRow = db.prepare("SELECT amount_vnd FROM bills WHERE bill_id = ?").get(String(pr.invoice_id)) as { amount_vnd: number } | undefined;
+      if (billRow && Number(paidTotal) >= Number(billRow.amount_vnd)) {
+        db.prepare("UPDATE bills SET status = 'paid' WHERE bill_id = ?").run(String(pr.invoice_id));
+      }
+    }
+
     db.prepare(
       `INSERT INTO vietqr_callback_logs (ref_transaction_id, transaction_id, reference_number, order_id, matched_reference, invoice_id, bank_account_masked, amount_vnd, trans_type, content, transaction_time_ms, reconcile_result, error_reason, ip_address, created_at)
-       VALUES (?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, 'ignored_debit', '000', ?, ?)`,
-    ).run(refTxId, txId, refNum, orderId, masked, amount, transType, content.slice(0, 250), Number(body.transactiontime || 0) || null, clientIp(req), nowIso);
-    return jsonRes({ error: false, errorReason: "000", toastMessage: "Debit acknowledged", object: { reftransactionid: refTxId } });
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'C', ?, ?, ?, '000', ?, ?)`,
+    ).run(refTxId, txId, refNum, orderId, matchedRef, invoiceId, masked, amount, content.slice(0, 250), Number(body.transactiontime || 0) || null, result, ip, nowIso);
+
+    db.exec("COMMIT");
+    return jsonRes({ error: false, errorReason: "000", toastMessage: result === "recorded" ? "Success" : `Acknowledged (${result})`, object: { reftransactionid: refTxId } });
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
   }
-
-  const seen = db.prepare("SELECT result, reference, invoice_id FROM payment_events WHERE transaction_id = ?").get(txId) as
-    | { result: string; reference: string; invoice_id: string | null }
-    | undefined;
-  if (seen) {
-    db.prepare(
-      `INSERT INTO vietqr_callback_logs (ref_transaction_id, transaction_id, reference_number, order_id, matched_reference, invoice_id, bank_account_masked, amount_vnd, trans_type, content, transaction_time_ms, reconcile_result, error_reason, ip_address, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'C', ?, ?, 'duplicate', '000', ?, ?)`,
-    ).run(refTxId, txId, refNum, orderId, seen.reference, seen.invoice_id, masked, amount, content.slice(0, 250), Number(body.transactiontime || 0) || null, clientIp(req), nowIso);
-    return jsonRes({ error: false, errorReason: "000", toastMessage: "Duplicate ignored", object: { reftransactionid: refTxId } });
-  }
-
-  const refMatches = `${orderId} ${content}`.toUpperCase().match(/(DEMO-QR-\d+|QR-[A-Z0-9-]+)/);
-  const candidateRef = refMatches ? refMatches[1] : orderId.toUpperCase();
-  const pr = candidateRef
-    ? (db.prepare("SELECT * FROM payment_requests WHERE UPPER(reference) = ?").get(candidateRef) as Record<string, unknown> | undefined)
-    : undefined;
-
-  let result = "unknown_reference";
-  const matchedRef = pr ? String(pr.reference) : candidateRef || "UNKNOWN";
-  const invoiceId = pr ? String(pr.invoice_id) : null;
-
-  if (pr) {
-    if (pr.status !== "pending") result = "request_closed";
-    else if (Number(pr.amount_vnd) !== amount) result = "amount_mismatch";
-    else result = "recorded";
-  }
-
-  db.prepare(
-    "INSERT INTO payment_events (transaction_id, reference, amount_vnd, result, invoice_id, recorded_on, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-  ).run(txId, matchedRef, amount, result, invoiceId, recDate, nowIso);
-
-  if (result === "amount_mismatch" && pr) {
-    db.prepare("UPDATE payment_requests SET status = 'needs_review' WHERE request_id = ?").run(String(pr.request_id));
-  } else if (result === "recorded" && pr) {
-    db.prepare("UPDATE payment_requests SET status = 'paid' WHERE request_id = ?").run(String(pr.request_id));
-    db.prepare("UPDATE accounts SET balance_vnd = balance_vnd + ?, updated_at = ? WHERE id = 1").run(amount, nowIso);
-  }
-
-  db.prepare(
-    `INSERT INTO vietqr_callback_logs (ref_transaction_id, transaction_id, reference_number, order_id, matched_reference, invoice_id, bank_account_masked, amount_vnd, trans_type, content, transaction_time_ms, reconcile_result, error_reason, ip_address, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'C', ?, ?, ?, '000', ?, ?)`,
-  ).run(refTxId, txId, refNum, orderId, matchedRef, invoiceId, masked, amount, content.slice(0, 250), Number(body.transactiontime || 0) || null, result, clientIp(req), nowIso);
-
-  return jsonRes({ error: false, errorReason: "000", toastMessage: result === "recorded" ? "Success" : `Acknowledged (${result})`, object: { reftransactionid: refTxId } });
 }
 
 export async function handleAuthAndVietQrRoute(req: Request, segments: string[]): Promise<NextResponse | null> {
@@ -499,9 +824,9 @@ export async function handleAuthAndVietQrRoute(req: Request, segments: string[])
   if (method === "GET" && pathStr === "/auth/me") {
     const sess = loadActiveUserSession(req);
     const google = getPublicGoogleStatus();
-    const zalo = { configured: Boolean(env("ZALO_APP_ID")), app_id: env("ZALO_APP_ID") || null };
+    const zalo = getPublicZaloStatus();
     if (!sess) {
-      return jsonRes({ authenticated: false, csrf_token: null, user: null, google, zalo });
+      return jsonRes({ authenticated: false, session_id: null, csrf_token: null, user: null, google, zalo });
     }
     return jsonRes({
       authenticated: true,
@@ -513,15 +838,137 @@ export async function handleAuthAndVietQrRoute(req: Request, segments: string[])
     });
   }
 
+  if (method === "GET" && pathStr === "/zalo/status") {
+    return jsonRes(getPublicZaloStatus());
+  }
+
   if (method === "GET" && pathStr === "/auth/zalo/config") {
+    const z = getPublicZaloStatus();
     return jsonRes({
-      configured: Boolean(env("ZALO_APP_ID") && env("ZALO_APP_SECRET")),
-      app_id: env("ZALO_APP_ID") || null,
-      redirect_uri: env("ZALO_REDIRECT_URI", "https://cashflowguardai.click/api/zalo/oauth/callback"),
+      configured: z.configured,
+      app_id: z.app_id,
+      redirect_uri: z.redirect_uri,
     });
   }
 
+  if (method === "POST" && pathStr === "/auth/zalo/config") {
+    const sess = loadActiveUserSession(req);
+    if (!sess) return jsonRes({ detail: "Bạn chưa đăng nhập." }, 401);
+    const body = (await req.json().catch(() => ({}))) as { redirect_uri?: string };
+    const uri = String(body.redirect_uri || "").trim();
+    if (!/^https?:\/\/.+/.test(uri)) return jsonRes({ detail: "Redirect URI không hợp lệ." }, 422);
+    db.prepare(
+      "INSERT OR REPLACE INTO platform_settings (key, value_json, updated_by, updated_at) VALUES ('zalo_redirect_uri', ?, ?, ?)",
+    ).run(JSON.stringify(uri), sess.user_id, nowUtcIso());
+    return jsonRes({ ok: true, redirect_uri: uri });
+  }
+
+  if (method === "GET" && pathStr === "/auth/zalo/login-url") {
+    const appId = env("ZALO_APP_ID");
+    const appSecret = env("ZALO_APP_SECRET");
+    if (!appId || !appSecret) {
+      return jsonRes({ detail: "Zalo OAuth chưa cấu hình ZALO_APP_ID và ZALO_APP_SECRET." }, 503);
+    }
+    const scope = url.searchParams.get("scope") === "oa" ? "oa" : "user";
+    const origin = sanitizeFrontendOrigin(url.searchParams.get("frontend_origin"));
+    const redirectUri = url.searchParams.get("redirect_uri") || getPublicZaloStatus().redirect_uri;
+    const state = randomToken(24);
+    const verifier = randomToken(48);
+    const challenge = crypto.createHash("sha256").update(verifier).digest("base64url");
+    const nowIso = nowUtcIso();
+    const expIso = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+    db.prepare(
+      `INSERT INTO oauth_states (state, provider, purpose, code_verifier, nonce, user_id, frontend_origin, redirect_uri, created_at, expires_at)
+       VALUES (?, 'zalo', ?, ?, ?, NULL, ?, ?, ?, ?)`,
+    ).run(state, scope, verifier, randomToken(16), origin, redirectUri, nowIso, expIso);
+    const baseAuth = scope === "oa" ? "https://oauth.zaloapp.com/v4/oa/permission" : "https://oauth.zaloapp.com/v4/permission";
+    const qs = new URLSearchParams({
+      app_id: appId,
+      redirect_uri: redirectUri,
+      code_challenge: challenge,
+      state,
+    });
+    return jsonRes({
+      authorize_url: `${baseAuth}?${qs.toString()}`,
+      state,
+      code_challenge: challenge,
+      redirect_uri: redirectUri,
+      scope,
+      frontend_origin: origin,
+    });
+  }
+
+  if (method === "POST" && pathStr === "/auth/zalo/exchange-code") {
+    const body = (await req.json().catch(() => ({}))) as { code?: string; state?: string };
+    const state = String(body.state || "").trim();
+    const code = String(body.code || "").trim();
+    if (!code || !state) return jsonRes({ detail: "Thiếu mã code hoặc state xác thực Zalo." }, 422);
+    const row = db.prepare("SELECT * FROM oauth_states WHERE state = ? AND provider = 'zalo'").get(state) as Record<string, unknown> | undefined;
+    if (row) db.prepare("DELETE FROM oauth_states WHERE state = ?").run(state);
+    if (!row || String(row.expires_at) <= nowUtcIso()) {
+      return jsonRes({ detail: "State xác thực Zalo không hợp lệ hoặc đã hết hạn." }, 400);
+    }
+    return jsonRes({ detail: "Đổi mã Zalo OAuth yêu cầu chạy với FastAPI hoặc cấu hình kết nối Zalo OA." }, 503);
+  }
+
+  if (method === "POST" && pathStr === "/auth/exchange-ticket") {
+    return jsonRes({ detail: "Ticket xác thực không hợp lệ hoặc đã hết hạn." }, 400);
+  }
+
+  if (method === "POST" && pathStr === "/zalo/webhook") {
+    const oaSecret = env("ZALO_OA_SECRET_KEY");
+    const appId = env("ZALO_APP_ID");
+    const macHeader = (req.headers.get("x-zevent-signature") || "").trim();
+    const rawBody = await req.text();
+    if (rawBody.length > 65536) return jsonRes({ detail: "Webhook payload quá lớn." }, 413);
+    let parsed: Record<string, unknown> = {};
+    try {
+      parsed = JSON.parse(rawBody || "{}");
+    } catch {
+      return jsonRes({ detail: "Payload JSON không hợp lệ." }, 400);
+    }
+    if (!oaSecret || !appId || !macHeader.startsWith("mac=")) {
+      return jsonRes({ detail: "Chữ ký Zalo Webhook không hợp lệ." }, 401);
+    }
+    const ts = String(parsed.timestamp || "");
+    const expectedMac = crypto.createHash("sha256").update(`${appId}${rawBody}${ts}${oaSecret}`, "utf8").digest("hex");
+    const gotMac = macHeader.slice(4).trim().toLowerCase();
+    if (gotMac.length !== expectedMac.length || !crypto.timingSafeEqual(Buffer.from(gotMac), Buffer.from(expectedMac))) {
+      return jsonRes({ detail: "Chữ ký MAC Zalo Webhook không khớp." }, 401);
+    }
+    return jsonRes({ ok: true, event_name: parsed.event_name || "unknown" });
+  }
+
+  if (method === "POST" && pathStr === "/zalo/messages/send") {
+    const sess = loadActiveUserSession(req);
+    if (!sess) return jsonRes({ detail: "Bạn chưa đăng nhập." }, 401);
+    const csrfErr = requireCsrf(req, sess);
+    if (csrfErr) return csrfErr;
+    const accessToken = env("ZALO_OA_ACCESS_TOKEN");
+    if (!accessToken) {
+      return jsonRes({ detail: "Chưa kết nối Zalo OA (thiếu ZALO_OA_ACCESS_TOKEN)." }, 503);
+    }
+    const body = (await req.json().catch(() => ({}))) as { user_id?: string; text?: string };
+    const uid = String(body.user_id || "").trim();
+    const text = String(body.text || "").trim();
+    if (!uid || !text) return jsonRes({ detail: "Thiếu user_id hoặc nội dung tin nhắn." }, 422);
+    const r = await fetch("https://openapi.zalo.me/v3.0/oa/message/cs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", access_token: accessToken },
+      body: JSON.stringify({ recipient: { user_id: uid }, message: { text } }),
+    });
+    const out = await r.json().catch(() => ({ error: -1, message: "Zalo OA error" }));
+    return jsonRes(out, r.ok ? 200 : 502);
+  }
+
   if (method === "POST" && pathStr === "/auth/register") {
+    const ip = clientIp(req);
+    if (isIpBlocked(ip)) {
+      return jsonRes({ detail: "Địa chỉ IP này hiện đang bị hạn chế truy cập." }, 403);
+    }
+    if (!checkRateLimit(`register:${ip}`, 15, 300)) {
+      return jsonRes({ detail: "Quá nhiều yêu cầu đăng ký. Vui lòng thử lại sau." }, 429);
+    }
     const body = (await req.json().catch(() => ({}))) as { email?: string; password?: string; full_name?: string };
     const email = normalizeEmail(body.email || "");
     const fullName = String(body.full_name || "").trim();
@@ -533,24 +980,36 @@ export async function handleAuthAndVietQrRoute(req: Request, segments: string[])
     const existing = db.prepare("SELECT id FROM users WHERE LOWER(email) = ?").get(email);
     if (existing) return jsonRes({ detail: "Email này đã được đăng ký. Vui lòng đăng nhập hoặc chọn Quên mật khẩu." }, 409);
 
+    const approvalSetting = db.prepare("SELECT value_json FROM platform_settings WHERE key = 'require_signup_approval'").get() as
+      | { value_json?: string }
+      | undefined;
+    const requireApproval = approvalSetting?.value_json === "true";
+    const initialStatus = requireApproval ? "pending_approval" : "active";
+
     const uid = `USR-${randomHex(8)}`;
     const nowIso = nowUtcIso();
     db.prepare(
       `INSERT INTO users (id, email, email_verified, password_hash, full_name, avatar_url, role, status, created_at, updated_at)
-       VALUES (?, ?, 0, ?, ?, NULL, 'user', 'active', ?, ?)`,
-    ).run(uid, email, hashPassword(body.password || ""), fullName, nowIso, nowIso);
+       VALUES (?, ?, 0, ?, ?, NULL, 'user', ?, ?, ?)`,
+    ).run(uid, email, hashPassword(body.password || ""), fullName, initialStatus, nowIso, nowIso);
     db.prepare("INSERT OR IGNORE INTO organization_members (org_id, user_id, org_role, joined_at) VALUES ('ORG-DEFAULT-01', ?, 'member', ?)").run(uid, nowIso);
 
-    const sess = createUserSession(uid, "password", req, false);
     recordSecurityEvent(db, {
       user_id: uid,
       event_type: "account_registered",
       severity: "info",
       description: "Đăng ký tài khoản mới bằng Email và Mật khẩu.",
-      ip_address: clientIp(req),
+      ip_address: ip,
       user_agent: req.headers.get("user-agent"),
     });
     const userRow = db.prepare("SELECT * FROM users WHERE id = ?").get(uid) as Record<string, unknown>;
+    if (requireApproval) {
+      return jsonRes(
+        { authenticated: false, pending_approval: true, message: "Tài khoản đã được tạo và đang chờ quản trị viên phê duyệt.", user: formatPublicUser(userRow, "password") },
+        201,
+      );
+    }
+    const sess = createUserSession(uid, "password", req, false);
     return jsonRes(
       { authenticated: true, csrf_token: sess.csrf_token, session_id: sess.session_id, user: formatPublicUser(userRow, "password") },
       201,
@@ -559,18 +1018,40 @@ export async function handleAuthAndVietQrRoute(req: Request, segments: string[])
   }
 
   if (method === "POST" && pathStr === "/auth/login") {
+    const ip = clientIp(req);
+    const blocked = db.prepare("SELECT expires_at FROM blocked_ips WHERE ip_address = ?").get(ip) as { expires_at?: string | null } | undefined;
+    if (blocked && (!blocked.expires_at || blocked.expires_at > nowUtcIso())) {
+      return jsonRes({ detail: "Địa chỉ IP này hiện đang bị hạn chế truy cập." }, 403);
+    }
+    if (!checkRateLimit(`login:${ip}`, 30, 300)) {
+      return jsonRes({ detail: "Quá nhiều lần đăng nhập. Vui lòng thử lại sau ít phút." }, 429);
+    }
     const body = (await req.json().catch(() => ({}))) as { email?: string; password?: string; remember_me?: boolean };
     const email = normalizeEmail(body.email || "");
     if (!isValidEmail(email)) return jsonRes({ detail: "Vui lòng nhập địa chỉ email hợp lệ." }, 422);
 
     const userRow = db.prepare("SELECT * FROM users WHERE LOWER(email) = ?").get(email) as Record<string, unknown> | undefined;
+    if (userRow && !userRow.password_hash) {
+      const hasGoogle = db
+        .prepare("SELECT 1 FROM auth_providers WHERE user_id = ? AND provider = 'google'")
+        .get(String(userRow.id));
+      if (hasGoogle) {
+        return jsonRes(
+          {
+            detail:
+              "Tài khoản này đăng ký bằng Google và chưa thiết lập mật khẩu. Vui lòng nhấn 'Tiếp tục với Google' để đăng nhập.",
+          },
+          400,
+        );
+      }
+    }
     if (!userRow || !verifyPassword(body.password || "", userRow.password_hash as string | null)) {
       recordSecurityEvent(db, {
         user_id: userRow ? String(userRow.id) : null,
         event_type: "login_failed",
         severity: "warning",
         description: "Đăng nhập thất bại: email hoặc mật khẩu không chính xác.",
-        ip_address: clientIp(req),
+        ip_address: ip,
         user_agent: req.headers.get("user-agent"),
       });
       return jsonRes({ detail: "Email hoặc mật khẩu không chính xác." }, 401);
@@ -585,7 +1066,7 @@ export async function handleAuthAndVietQrRoute(req: Request, segments: string[])
       event_type: "login_success",
       severity: "info",
       description: "Đăng nhập thành công bằng Email và Mật khẩu.",
-      ip_address: clientIp(req),
+      ip_address: ip,
       user_agent: req.headers.get("user-agent"),
     });
     const fresh = db.prepare("SELECT * FROM users WHERE id = ?").get(String(userRow.id)) as Record<string, unknown>;
@@ -615,20 +1096,102 @@ export async function handleAuthAndVietQrRoute(req: Request, segments: string[])
     const res = body.keep_current
       ? db.prepare("UPDATE user_sessions SET revoked_at = ? WHERE user_id = ? AND session_id != ? AND revoked_at IS NULL").run(nowIso, sess.user_id, sess.session_id)
       : db.prepare("UPDATE user_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL").run(nowIso, sess.user_id);
+    recordSecurityEvent(db, {
+      user_id: sess.user_id,
+      event_type: "logout_all",
+      severity: "warning",
+      description: body.keep_current
+        ? `Thu hồi ${Number(res.changes || 0)} phiên đăng nhập trên các thiết bị khác.`
+        : `Đăng xuất toàn bộ thiết bị (${Number(res.changes || 0)} phiên).`,
+      ip_address: clientIp(req),
+      user_agent: req.headers.get("user-agent"),
+    });
     const headers: Record<string, string> = {};
     if (!body.keep_current) headers["Set-Cookie"] = buildCookieHeader(USER_COOKIE_NAME, "", { maxAge: 0, secure: isSecureCookie(req) });
     return jsonRes({ ok: true, revoked_count: Number(res.changes || 0), signed_out_current: !body.keep_current }, 200, headers);
   }
 
   if (method === "POST" && pathStr === "/auth/forgot-password") {
+    const ip = clientIp(req);
+    if (!checkRateLimit(`forgot:${ip}`, 10, 300)) {
+      return jsonRes({ detail: "Quá nhiều yêu cầu đặt lại mật khẩu. Vui lòng thử lại sau." }, 429);
+    }
     const body = (await req.json().catch(() => ({}))) as { email?: string };
     const email = normalizeEmail(body.email || "");
     if (!isValidEmail(email)) return jsonRes({ detail: "Vui lòng nhập địa chỉ email hợp lệ." }, 422);
+    const userRow = db.prepare("SELECT id, password_hash, status FROM users WHERE LOWER(email) = ?").get(email) as
+      | { id: string; password_hash: string | null; status: string }
+      | undefined;
+    if (userRow && userRow.status === "active") {
+      if (userRow.password_hash) {
+        db.prepare("DELETE FROM password_reset_tokens WHERE user_id = ? AND used_at IS NULL").run(userRow.id);
+        const rawReset = randomToken(32);
+        const nowIso = nowUtcIso();
+        const expIso = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+        db.prepare(
+          "INSERT INTO password_reset_tokens (token_sha256, user_id, expires_at, used_at, created_at) VALUES (?, ?, ?, NULL, ?)",
+        ).run(sha256Hex(rawReset), userRow.id, expIso, nowIso);
+        recordSecurityEvent(db, {
+          user_id: userRow.id,
+          event_type: "password_reset_requested",
+          severity: "info",
+          description: "Đã tạo yêu cầu đặt lại mật khẩu (token dùng một lần, hết hạn sau 30 phút).",
+          ip_address: ip,
+          user_agent: req.headers.get("user-agent"),
+        });
+      } else {
+        recordSecurityEvent(db, {
+          user_id: userRow.id,
+          event_type: "password_reset_skipped_oauth_only",
+          severity: "info",
+          description: "Yêu cầu quên mật khẩu cho tài khoản chỉ dùng Google (không tạo token đặt mật khẩu nội bộ).",
+          ip_address: ip,
+          user_agent: req.headers.get("user-agent"),
+        });
+      }
+    }
     return jsonRes({
       ok: true,
       message:
         "Nếu email tồn tại trong hệ thống và hỗ trợ đăng nhập bằng mật khẩu, hướng dẫn đặt lại mật khẩu có hiệu lực trong 30 phút sẽ được gửi đi.",
     });
+  }
+
+  if (method === "POST" && pathStr === "/auth/reset-password") {
+    const ip = clientIp(req);
+    if (!checkRateLimit(`reset:${ip}`, 10, 300)) {
+      return jsonRes({ detail: "Quá nhiều lần thử đặt lại mật khẩu. Vui lòng thử lại sau." }, 429);
+    }
+    const body = (await req.json().catch(() => ({}))) as { token?: string; new_password?: string };
+    const rawToken = String(body.token || "").trim();
+    if (rawToken.length < 16) return jsonRes({ detail: "Mã đặt lại mật khẩu không hợp lệ." }, 422);
+    const pwErr = validatePasswordStrength(body.new_password || "", 8);
+    if (pwErr) return jsonRes({ detail: pwErr }, 422);
+
+    const nowIso = nowUtcIso();
+    const tokenHash = sha256Hex(rawToken);
+    const rec = db
+      .prepare("SELECT token_sha256, user_id, expires_at, used_at FROM password_reset_tokens WHERE token_sha256 = ?")
+      .get(tokenHash) as { token_sha256: string; user_id: string; expires_at: string; used_at: string | null } | undefined;
+    if (!rec || rec.used_at !== null || rec.expires_at <= nowIso) {
+      return jsonRes({ detail: "Liên kết hoặc mã đặt lại mật khẩu không hợp lệ hoặc đã hết hạn." }, 400);
+    }
+    db.prepare("UPDATE password_reset_tokens SET used_at = ? WHERE token_sha256 = ?").run(nowIso, tokenHash);
+    db.prepare("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?").run(hashPassword(body.new_password || ""), nowIso, rec.user_id);
+    const rev = db.prepare("UPDATE user_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL").run(nowIso, rec.user_id);
+    recordSecurityEvent(db, {
+      user_id: rec.user_id,
+      event_type: "password_reset_completed",
+      severity: "warning",
+      description: `Đặt lại mật khẩu thành công và đã thu hồi ${Number(rev.changes || 0)} phiên đăng nhập cũ.`,
+      ip_address: ip,
+      user_agent: req.headers.get("user-agent"),
+    });
+    return jsonRes(
+      { ok: true, message: "Đặt lại mật khẩu thành công. Toàn bộ phiên đăng nhập trước đó đã được thu hồi để đảm bảo an toàn." },
+      200,
+      { "Set-Cookie": buildCookieHeader(USER_COOKIE_NAME, "", { maxAge: 0, secure: isSecureCookie(req) }) },
+    );
   }
 
   // --- GOOGLE OAUTH 2.0 ---
@@ -637,10 +1200,15 @@ export async function handleAuthAndVietQrRoute(req: Request, segments: string[])
   }
 
   if ((method === "GET" && pathStr === "/auth/google/start") || (method === "POST" && pathStr === "/auth/google/link/start")) {
+    const ip = clientIp(req);
+    if (isIpBlocked(ip)) return jsonRes({ detail: "Địa chỉ IP này hiện đang bị hạn chế truy cập." }, 403);
+    if (!checkRateLimit(`google_start:${ip}`, 30, 300)) {
+      return jsonRes({ detail: "Quá nhiều yêu cầu xác thực Google. Vui lòng thử lại sau ít phút." }, 429);
+    }
     const clientId = env("GOOGLE_CLIENT_ID");
     const clientSecret = env("GOOGLE_CLIENT_SECRET");
     if (!clientId || !clientSecret) {
-      return jsonRes({ detail: "Google OAuth 2.0 chưa cấu hình GOOGLE_CLIENT_ID và GOOGLE_CLIENT_SECRET trong backend/.env." }, 503);
+      return jsonRes({ detail: "Google OAuth 2.0 chưa được cấu hình đầy đủ (thiếu GOOGLE_CLIENT_ID hoặc GOOGLE_CLIENT_SECRET)." }, 503);
     }
     let linkUserId: string | null = null;
     if (pathStr === "/auth/google/link/start") {
@@ -650,10 +1218,13 @@ export async function handleAuthAndVietQrRoute(req: Request, segments: string[])
       if (csrfErr) return csrfErr;
       linkUserId = sess.user_id;
     }
-    const reqOrigin = url.searchParams.get("frontend_origin") || env("APP_URL", "https://cashflowguardai.click");
-    const origin = reqOrigin.replace(/\/$/, "");
-    const redirectUri = env("GOOGLE_REDIRECT_URI", `${origin}/api/auth/google/callback`);
-    const purpose = linkUserId ? "link" : url.searchParams.get("purpose") || "login";
+    const origin = sanitizeFrontendOrigin(url.searchParams.get("frontend_origin"));
+    const requestedRedirect = url.searchParams.get("redirect_uri")?.trim();
+    const redirectUri = requestedRedirect || env("GOOGLE_REDIRECT_URI", `${origin}/api/auth/google/callback`);
+    if (!getAllowedGoogleRedirectUris().has(redirectUri)) {
+      return jsonRes({ detail: "Redirect URI không nằm trong danh sách được phép." }, 400);
+    }
+    const purpose = linkUserId ? "link" : url.searchParams.get("purpose") === "register" ? "register" : "login";
     const state = randomToken(24);
     const nonce = randomToken(18);
     const verifier = randomToken(48);
@@ -676,9 +1247,167 @@ export async function handleAuthAndVietQrRoute(req: Request, segments: string[])
       code_challenge: challenge,
       code_challenge_method: "S256",
       access_type: "online",
+      include_granted_scopes: "false",
       prompt: "select_account",
     });
     return jsonRes({ authorize_url: `${GOOGLE_AUTH_ENDPOINT}?${qs.toString()}`, state, redirect_uri: redirectUri, purpose });
+  }
+
+  function linkGoogleIdentityToUser(
+    userId: string,
+    claims: { sub: string; email: string; email_verified: boolean; name: string; picture: string | null },
+    req: Request,
+  ): { ok: true; user: Record<string, unknown> } | { ok: false; status: number; detail: string } {
+    const ip = clientIp(req);
+    const ua = req.headers.get("user-agent");
+    const nowIso = nowUtcIso();
+    const userRow = db.prepare("SELECT * FROM users WHERE id = ?").get(userId) as Record<string, unknown> | undefined;
+    if (!userRow || userRow.status !== "active") {
+      return { ok: false, status: 401, detail: "Tài khoản hiện tại không hợp lệ để liên kết Google." };
+    }
+    const owner = db
+      .prepare("SELECT user_id FROM auth_providers WHERE provider = 'google' AND provider_user_id = ?")
+      .get(claims.sub) as { user_id: string } | undefined;
+    if (owner) {
+      if (owner.user_id === userId) {
+        return { ok: true, user: userRow };
+      }
+      recordSecurityEvent(db, {
+        user_id: userId,
+        event_type: "google_link_rejected",
+        severity: "warning",
+        description: "Từ chối liên kết Google vì tài khoản Google này đã thuộc người dùng khác.",
+        ip_address: ip,
+        user_agent: ua,
+      });
+      return { ok: false, status: 409, detail: "Tài khoản Google này đã được liên kết với một tài khoản CashFlow Guard AI khác." };
+    }
+    const existingForUser = db.prepare("SELECT id FROM auth_providers WHERE user_id = ? AND provider = 'google'").get(userId);
+    if (existingForUser) {
+      return { ok: false, status: 409, detail: "Tài khoản của bạn đã liên kết một tài khoản Google khác. Hãy hủy liên kết trước khi đổi." };
+    }
+    db.prepare(
+      `INSERT INTO auth_providers (id, user_id, provider, provider_user_id, provider_email, provider_email_verified, provider_name, provider_avatar, linked_at)
+       VALUES (?, ?, 'google', ?, ?, 1, ?, ?, ?)`,
+    ).run(`AP-${randomHex(6)}`, userId, claims.sub, claims.email, claims.name, claims.picture, nowIso);
+    if (!userRow.avatar_url && claims.picture) {
+      db.prepare("UPDATE users SET avatar_url = ?, updated_at = ? WHERE id = ?").run(claims.picture, nowIso, userId);
+    }
+    recordSecurityEvent(db, {
+      user_id: userId,
+      event_type: "google_linked",
+      severity: "info",
+      description: `Đã liên kết phương thức đăng nhập Google (${claims.email}).`,
+      ip_address: ip,
+      user_agent: ua,
+    });
+    const fresh = db.prepare("SELECT * FROM users WHERE id = ?").get(userId) as Record<string, unknown>;
+    return { ok: true, user: fresh };
+  }
+
+  function completeGoogleLoginOrSignup(
+    claims: { sub: string; email: string; email_verified: boolean; name: string; picture: string | null },
+    req: Request,
+    rememberMe = true,
+  ):
+    | { ok: true; pendingApproval?: false; isNewUser: boolean; userRow: Record<string, unknown>; session: ReturnType<typeof createUserSession> }
+    | { ok: true; pendingApproval: true; isNewUser: true; userRow: Record<string, unknown> }
+    | { ok: false; status: number; code: string; detail: string } {
+    const ip = clientIp(req);
+    const ua = req.headers.get("user-agent");
+    const nowIso = nowUtcIso();
+    const linked = db
+      .prepare("SELECT user_id FROM auth_providers WHERE provider = 'google' AND provider_user_id = ?")
+      .get(claims.sub) as { user_id: string } | undefined;
+
+    let userId = linked?.user_id || "";
+    let isNewUser = false;
+
+    if (!userId) {
+      // Strict security: never auto-merge on email collision
+      const emailOwner = db.prepare("SELECT id FROM users WHERE LOWER(email) = ?").get(claims.email) as { id: string } | undefined;
+      if (emailOwner) {
+        recordSecurityEvent(db, {
+          user_id: emailOwner.id,
+          event_type: "google_account_conflict",
+          severity: "warning",
+          description: "Chặn tự động gộp tài khoản Google trùng email với tài khoản hiện có.",
+          ip_address: ip,
+          user_agent: ua,
+        });
+        return {
+          ok: false,
+          status: 409,
+          code: "account_conflict",
+          detail:
+            "Email này đã tồn tại bằng phương thức đăng nhập khác. Hệ thống không tự động gộp tài khoản — vui lòng đăng nhập bằng mật khẩu rồi liên kết Google trong Trung tâm Bảo mật.",
+        };
+      }
+
+      const approvalSetting = db.prepare("SELECT value_json FROM platform_settings WHERE key = 'require_signup_approval'").get() as
+        | { value_json?: string }
+        | undefined;
+      const requireApproval = approvalSetting?.value_json === "true";
+      const initialStatus = requireApproval ? "pending_approval" : "active";
+
+      userId = `USR-${randomHex(8)}`;
+      isNewUser = true;
+      db.prepare(
+        `INSERT INTO users (id, email, email_verified, password_hash, full_name, avatar_url, role, status, created_at, updated_at)
+         VALUES (?, ?, 1, NULL, ?, ?, 'user', ?, ?, ?)`,
+      ).run(userId, claims.email, claims.name || claims.email.split("@")[0], claims.picture, initialStatus, nowIso, nowIso);
+      db.prepare(
+        `INSERT INTO auth_providers (id, user_id, provider, provider_user_id, provider_email, provider_email_verified, provider_name, provider_avatar, linked_at)
+         VALUES (?, ?, 'google', ?, ?, 1, ?, ?, ?)`,
+      ).run(`AP-${randomHex(6)}`, userId, claims.sub, claims.email, claims.name, claims.picture, nowIso);
+      db.prepare("INSERT OR IGNORE INTO organization_members (org_id, user_id, org_role, joined_at) VALUES ('ORG-DEFAULT-01', ?, 'member', ?)").run(userId, nowIso);
+
+      recordSecurityEvent(db, {
+        user_id: userId,
+        event_type: "google_account_registered",
+        severity: "info",
+        description: `Tạo tài khoản mới qua Google OAuth 2.0 (${claims.email}).`,
+        ip_address: ip,
+        user_agent: ua,
+      });
+
+      if (requireApproval) {
+        const pendingRow = db.prepare("SELECT * FROM users WHERE id = ?").get(userId) as Record<string, unknown>;
+        return { ok: true, pendingApproval: true, isNewUser: true, userRow: pendingRow };
+      }
+    }
+
+    const userRow = db.prepare("SELECT * FROM users WHERE id = ?").get(userId) as Record<string, unknown> | undefined;
+    if (!userRow || userRow.status !== "active") {
+      const msg =
+        userRow?.status === "locked"
+          ? "Tài khoản đang bị khóa. Vui lòng liên hệ quản trị viên."
+          : userRow?.status === "pending_approval"
+            ? "Tài khoản đang chờ quản trị viên phê duyệt."
+            : "Tài khoản đã bị vô hiệu hóa hoặc không hợp lệ.";
+      return { ok: false, status: 403, code: userRow?.status === "pending_approval" ? "pending_approval" : "account_inactive", detail: msg };
+    }
+
+    if (!isNewUser) {
+      db.prepare("UPDATE auth_providers SET provider_email = ?, provider_name = ?, provider_avatar = ? WHERE provider = 'google' AND provider_user_id = ?").run(
+        claims.email,
+        claims.name,
+        claims.picture,
+        claims.sub,
+      );
+      recordSecurityEvent(db, {
+        user_id: userId,
+        event_type: "google_login_success",
+        severity: "info",
+        description: `Đăng nhập thành công bằng Google OAuth 2.0 (${claims.email}).`,
+        ip_address: ip,
+        user_agent: ua,
+      });
+    }
+
+    const sess = createUserSession(userId, "google", req, rememberMe);
+    const fresh = db.prepare("SELECT * FROM users WHERE id = ?").get(userId) as Record<string, unknown>;
+    return { ok: true, isNewUser, userRow: fresh, session: sess };
   }
 
   if (method === "GET" && pathStr === "/auth/google/callback") {
@@ -686,79 +1415,140 @@ export async function handleAuthAndVietQrRoute(req: Request, segments: string[])
     const code = url.searchParams.get("code") || "";
     const oauthErr = url.searchParams.get("error") || "";
     const row = db.prepare("SELECT * FROM oauth_states WHERE state = ? AND provider = 'google'").get(state) as Record<string, unknown> | undefined;
-    const fallbackOrigin = String(row?.frontend_origin || env("APP_URL", "https://cashflowguardai.click"));
+    const fallbackOrigin = sanitizeFrontendOrigin(row ? String(row.frontend_origin || "") : null);
+    const errorDest = row?.purpose === "link" ? "/security" : "/login";
     if (row) db.prepare("DELETE FROM oauth_states WHERE state = ?").run(state);
 
     if (oauthErr || !code || !row || String(row.expires_at) <= nowUtcIso()) {
-      return NextResponse.redirect(`${fallbackOrigin}/login?oauth_error=${encodeURIComponent(oauthErr || "invalid_state")}`);
+      const codeParam = oauthErr === "access_denied" ? "oauth_cancelled" : "invalid_state";
+      const errMsg =
+        oauthErr === "access_denied"
+          ? "Bạn đã hủy quá trình xác thực với Google. Chưa có phiên nào được tạo."
+          : "Phiên xác thực Google không hợp lệ hoặc đã hết hạn (sai state). Vui lòng thử lại.";
+      return NextResponse.redirect(`${fallbackOrigin}${errorDest}?error_code=${encodeURIComponent(codeParam)}&error=${encodeURIComponent(errMsg)}`);
     }
 
     try {
-      const tokenRes = await fetch(GOOGLE_TOKEN_ENDPOINT, {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({
-          code,
-          client_id: env("GOOGLE_CLIENT_ID"),
-          client_secret: env("GOOGLE_CLIENT_SECRET"),
-          redirect_uri: String(row.redirect_uri),
-          grant_type: "authorization_code",
-          code_verifier: String(row.code_verifier),
-        }),
-      });
-      const tok = (await tokenRes.json()) as { id_token?: string; error?: string };
-      if (!tokenRes.ok || !tok.id_token) throw new Error(tok.error || "token_exchange_failed");
+      let tok: { id_token?: string; error?: string } = {};
+      let exchanged = false;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const tokenRes = await fetch(GOOGLE_TOKEN_ENDPOINT, {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          signal: AbortSignal.timeout(10000),
+          body: new URLSearchParams({
+            code,
+            client_id: env("GOOGLE_CLIENT_ID"),
+            client_secret: env("GOOGLE_CLIENT_SECRET"),
+            redirect_uri: String(row.redirect_uri),
+            grant_type: "authorization_code",
+            code_verifier: String(row.code_verifier),
+          }),
+        });
+        tok = (await tokenRes.json().catch(() => ({}))) as { id_token?: string; error?: string };
+        if (tokenRes.ok && tok.id_token) {
+          exchanged = true;
+          break;
+        }
+        if (tokenRes.status >= 500 && attempt === 0) continue;
+        throw new GoogleOAuthError(`Đổi mã xác thực Google thất bại (${tok.error || "token_exchange_failed"}).`, 401, tok.error || "token_exchange_failed");
+      }
+      if (!exchanged || !tok.id_token) {
+        throw new GoogleOAuthError("Google không trả về ID Token (OIDC).", 502, "missing_id_token");
+      }
 
       const claims = await verifyGoogleIdToken(tok.id_token, String(row.nonce));
-      const gSub = String(claims.sub);
-      const gEmail = normalizeEmail(claims.email);
-      const nowIso = nowUtcIso();
 
       if (row.purpose === "link" && row.user_id) {
-        const owner = db.prepare("SELECT user_id FROM auth_providers WHERE provider = 'google' AND provider_user_id = ?").get(gSub) as { user_id: string } | undefined;
-        if (owner && owner.user_id !== String(row.user_id)) {
-          return NextResponse.redirect(`${fallbackOrigin}/profile?oauth_error=google_already_linked`);
+        const linkedRes = linkGoogleIdentityToUser(String(row.user_id), claims, req);
+        if (!linkedRes.ok) {
+          return NextResponse.redirect(`${fallbackOrigin}/security?error=${encodeURIComponent(linkedRes.detail)}`);
         }
-        db.prepare(
-          `INSERT OR REPLACE INTO auth_providers (id, user_id, provider, provider_user_id, provider_email, provider_email_verified, provider_name, provider_avatar, linked_at)
-           VALUES (?, ?, 'google', ?, ?, ?, ?, ?, ?)`,
-        ).run(`AP-${randomHex(6)}`, String(row.user_id), gSub, gEmail, claims.email_verified ? 1 : 0, claims.name || "", claims.picture || null, nowIso);
-        return NextResponse.redirect(`${fallbackOrigin}/profile?google_linked=1`);
+        return NextResponse.redirect(`${fallbackOrigin}/security?linked=google`);
       }
 
-      const linked = db
-        .prepare("SELECT user_id FROM auth_providers WHERE provider = 'google' AND provider_user_id = ?")
-        .get(gSub) as { user_id: string } | undefined;
-
-      let userId = linked?.user_id || "";
-      if (!userId) {
-        // Strict security: never auto-merge on email collision
-        const emailOwner = db.prepare("SELECT id FROM users WHERE LOWER(email) = ?").get(gEmail);
-        if (emailOwner) {
-          return NextResponse.redirect(`${fallbackOrigin}/login?oauth_error=email_exists_link_required`);
-        }
-        userId = `USR-${randomHex(8)}`;
-        db.prepare(
-          `INSERT INTO users (id, email, email_verified, password_hash, full_name, avatar_url, role, status, created_at, updated_at)
-           VALUES (?, ?, ?, NULL, ?, ?, 'user', 'active', ?, ?)`,
-        ).run(userId, gEmail, claims.email_verified ? 1 : 0, claims.name || gEmail.split("@")[0], claims.picture || null, nowIso, nowIso);
-        db.prepare(
-          `INSERT INTO auth_providers (id, user_id, provider, provider_user_id, provider_email, provider_email_verified, provider_name, provider_avatar, linked_at)
-           VALUES (?, ?, 'google', ?, ?, ?, ?, ?, ?)`,
-        ).run(`AP-${randomHex(6)}`, userId, gSub, gEmail, claims.email_verified ? 1 : 0, claims.name || "", claims.picture || null, nowIso);
+      const outcome = completeGoogleLoginOrSignup(claims, req, true);
+      if (!outcome.ok) {
+        return NextResponse.redirect(
+          `${fallbackOrigin}/login?error_code=${encodeURIComponent(outcome.code)}&error=${encodeURIComponent(outcome.detail)}`,
+        );
       }
-
-      const userRow = db.prepare("SELECT * FROM users WHERE id = ?").get(userId) as Record<string, unknown>;
-      if (!userRow || userRow.status !== "active") {
-        return NextResponse.redirect(`${fallbackOrigin}/login?oauth_error=account_inactive`);
+      if (outcome.pendingApproval) {
+        return NextResponse.redirect(
+          `${fallbackOrigin}/login?error_code=pending_approval&error=${encodeURIComponent("Tài khoản Google đã được tạo và đang chờ quản trị viên phê duyệt.")}`,
+        );
       }
-      const sess = createUserSession(userId, "google", req, true);
-      const res = NextResponse.redirect(`${fallbackOrigin}/dashboard`);
-      res.headers.set("Set-Cookie", buildCookieHeader(USER_COOKIE_NAME, sess.token, { maxAge: sess.maxAge, secure: isSecureCookie(req) }));
+      const targetUrl = outcome.isNewUser ? `${fallbackOrigin}/dashboard?welcome=1` : `${fallbackOrigin}/dashboard`;
+      const res = NextResponse.redirect(targetUrl);
+      res.headers.set("Set-Cookie", buildCookieHeader(USER_COOKIE_NAME, outcome.session.token, { maxAge: outcome.session.maxAge, secure: isSecureCookie(req) }));
       return res;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "google_auth_failed";
-      return NextResponse.redirect(`${fallbackOrigin}/login?oauth_error=${encodeURIComponent(msg)}`);
+      const codeParam = err instanceof GoogleOAuthError ? err.code : "oauth_failed";
+      const msg = err instanceof Error ? err.message : "Xác thực Google thất bại.";
+      return NextResponse.redirect(`${fallbackOrigin}${errorDest}?error_code=${encodeURIComponent(codeParam)}&error=${encodeURIComponent(msg)}`);
+    }
+  }
+
+  if (method === "POST" && pathStr === "/auth/google/id-token") {
+    const ip = clientIp(req);
+    if (isIpBlocked(ip)) return jsonRes({ detail: "Địa chỉ IP này hiện đang bị hạn chế truy cập." }, 403);
+    if (!checkRateLimit(`google_idtoken:${ip}`, 25, 300)) {
+      return jsonRes({ detail: "Quá nhiều yêu cầu xác thực Google. Vui lòng thử lại sau." }, 429);
+    }
+    const body = (await req.json().catch(() => ({}))) as { id_token?: string; remember_me?: boolean };
+    if (!body.id_token || typeof body.id_token !== "string") {
+      return jsonRes({ detail: "Thiếu Google ID Token." }, 422);
+    }
+    try {
+      const claims = await verifyGoogleIdToken(body.id_token, null);
+      const outcome = completeGoogleLoginOrSignup(claims, req, body.remember_me !== false);
+      if (!outcome.ok) return jsonRes({ detail: outcome.detail }, outcome.status);
+      if (outcome.pendingApproval) {
+        return jsonRes(
+          {
+            authenticated: false,
+            pending_approval: true,
+            is_new_user: true,
+            message: "Tài khoản Google đã được tạo và đang chờ quản trị viên phê duyệt.",
+            user: formatPublicUser(outcome.userRow, "google"),
+          },
+          201,
+        );
+      }
+      return jsonRes(
+        {
+          authenticated: true,
+          is_new_user: outcome.isNewUser,
+          csrf_token: outcome.session.csrf_token,
+          session_id: outcome.session.session_id,
+          user: formatPublicUser(outcome.userRow, "google"),
+        },
+        200,
+        { "Set-Cookie": buildCookieHeader(USER_COOKIE_NAME, outcome.session.token, { maxAge: outcome.session.maxAge, secure: isSecureCookie(req) }) },
+      );
+    } catch (err) {
+      if (err instanceof GoogleOAuthError) return jsonRes({ detail: err.message }, err.status);
+      return jsonRes({ detail: "Xác minh Google ID Token thất bại." }, 401);
+    }
+  }
+
+  if (method === "POST" && pathStr === "/auth/google/link/id-token") {
+    const sess = loadActiveUserSession(req);
+    if (!sess) return jsonRes({ detail: "Bạn chưa đăng nhập." }, 401);
+    const csrfErr = requireCsrf(req, sess);
+    if (csrfErr) return csrfErr;
+    const body = (await req.json().catch(() => ({}))) as { id_token?: string };
+    if (!body.id_token || typeof body.id_token !== "string") {
+      return jsonRes({ detail: "Thiếu Google ID Token." }, 422);
+    }
+    try {
+      const claims = await verifyGoogleIdToken(body.id_token, null);
+      const linkedRes = linkGoogleIdentityToUser(sess.user_id, claims, req);
+      if (!linkedRes.ok) return jsonRes({ detail: linkedRes.detail }, linkedRes.status);
+      return jsonRes({ ok: true, user: formatPublicUser(linkedRes.user, sess.auth_method) });
+    } catch (err) {
+      if (err instanceof GoogleOAuthError) return jsonRes({ detail: err.message }, err.status);
+      return jsonRes({ detail: "Xác minh Google ID Token thất bại." }, 401);
     }
   }
 
@@ -767,11 +1557,38 @@ export async function handleAuthAndVietQrRoute(req: Request, segments: string[])
     if (!sess) return jsonRes({ detail: "Bạn chưa đăng nhập." }, 401);
     const csrfErr = requireCsrf(req, sess);
     if (csrfErr) return csrfErr;
-    if (!sess.user_row.password_hash) {
+    const existing = db
+      .prepare("SELECT id, provider_email FROM auth_providers WHERE user_id = ? AND provider = 'google'")
+      .get(sess.user_id) as { id: string; provider_email: string | null } | undefined;
+    if (!existing) {
+      return jsonRes({ detail: "Tài khoản hiện chưa liên kết với Google." }, 404);
+    }
+    const providerCount = (
+      db.prepare("SELECT COUNT(*) AS c FROM auth_providers WHERE user_id = ?").get(sess.user_id) as { c: number }
+    ).c;
+    const validMethods = (sess.user_row.password_hash ? 1 : 0) + Number(providerCount || 0);
+    if (validMethods <= 1) {
+      recordSecurityEvent(db, {
+        user_id: sess.user_id,
+        event_type: "google_unlink_blocked",
+        severity: "warning",
+        description: "Chặn hủy liên kết Google vì đây là phương thức đăng nhập duy nhất.",
+        ip_address: clientIp(req),
+        user_agent: req.headers.get("user-agent"),
+      });
       return jsonRes({ detail: "Không thể hủy liên kết Google vì đây là phương thức đăng nhập duy nhất của bạn. Hãy thiết lập mật khẩu trước." }, 400);
     }
-    db.prepare("DELETE FROM auth_providers WHERE user_id = ? AND provider = 'google'").run(sess.user_id);
-    return jsonRes({ ok: true });
+    db.prepare("DELETE FROM auth_providers WHERE id = ?").run(existing.id);
+    recordSecurityEvent(db, {
+      user_id: sess.user_id,
+      event_type: "google_unlinked",
+      severity: "warning",
+      description: `Đã hủy liên kết tài khoản Google (${existing.provider_email || "Google"}).`,
+      ip_address: clientIp(req),
+      user_agent: req.headers.get("user-agent"),
+    });
+    const fresh = db.prepare("SELECT * FROM users WHERE id = ?").get(sess.user_id) as Record<string, unknown>;
+    return jsonRes({ ok: true, user: formatPublicUser(fresh, sess.auth_method) });
   }
 
   // --- PROFILE & SECURITY ---
@@ -784,6 +1601,14 @@ export async function handleAuthAndVietQrRoute(req: Request, segments: string[])
     const name = String(body.full_name || "").trim();
     if (name.length < 2) return jsonRes({ detail: "Họ và tên phải có ít nhất 2 ký tự." }, 422);
     db.prepare("UPDATE users SET full_name = ?, avatar_url = ?, updated_at = ? WHERE id = ?").run(name, body.avatar_url || null, nowUtcIso(), sess.user_id);
+    recordSecurityEvent(db, {
+      user_id: sess.user_id,
+      event_type: "profile_updated",
+      severity: "info",
+      description: "Đã cập nhật thông tin hồ sơ cá nhân.",
+      ip_address: clientIp(req),
+      user_agent: req.headers.get("user-agent"),
+    });
     const fresh = db.prepare("SELECT * FROM users WHERE id = ?").get(sess.user_id) as Record<string, unknown>;
     return jsonRes({ ok: true, user: formatPublicUser(fresh, sess.auth_method) });
   }
@@ -804,6 +1629,14 @@ export async function handleAuthAndVietQrRoute(req: Request, segments: string[])
     const rev = db
       .prepare("UPDATE user_sessions SET revoked_at = ? WHERE user_id = ? AND session_id != ? AND revoked_at IS NULL")
       .run(nowIso, sess.user_id, sess.session_id);
+    recordSecurityEvent(db, {
+      user_id: sess.user_id,
+      event_type: "password_changed",
+      severity: "warning",
+      description: `Đã thay đổi mật khẩu và thu hồi ${Number(rev.changes || 0)} phiên đăng nhập khác.`,
+      ip_address: clientIp(req),
+      user_agent: req.headers.get("user-agent"),
+    });
     return jsonRes({ ok: true, revoked_other_sessions: Number(rev.changes || 0), message: "Đã cập nhật mật khẩu thành công." });
   }
 
@@ -829,7 +1662,19 @@ export async function handleAuthAndVietQrRoute(req: Request, segments: string[])
     const csrfErr = requireCsrf(req, sess);
     if (csrfErr) return csrfErr;
     const targetId = segments[2];
-    db.prepare("UPDATE user_sessions SET revoked_at = ? WHERE session_id = ? AND user_id = ?").run(nowUtcIso(), targetId, sess.user_id);
+    const revRes = db
+      .prepare("UPDATE user_sessions SET revoked_at = ? WHERE session_id = ? AND user_id = ? AND revoked_at IS NULL")
+      .run(nowUtcIso(), targetId, sess.user_id);
+    if (Number(revRes.changes || 0) > 0) {
+      recordSecurityEvent(db, {
+        user_id: sess.user_id,
+        event_type: "session_revoked",
+        severity: "warning",
+        description: `Đã thu hồi phiên đăng nhập ${targetId}.`,
+        ip_address: clientIp(req),
+        user_agent: req.headers.get("user-agent"),
+      });
+    }
     const selfRevoked = targetId === sess.session_id;
     const headers: Record<string, string> = {};
     if (selfRevoked) headers["Set-Cookie"] = buildCookieHeader(USER_COOKIE_NAME, "", { maxAge: 0, secure: isSecureCookie(req) });
@@ -839,7 +1684,8 @@ export async function handleAuthAndVietQrRoute(req: Request, segments: string[])
   if (method === "GET" && pathStr === "/account/security-events") {
     const sess = loadActiveUserSession(req);
     if (!sess) return jsonRes({ detail: "Bạn chưa đăng nhập." }, 401);
-    const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit") || 30)));
+    const limit = parseBoundedInt(url.searchParams.get("limit"), 30, 1, 100);
+    if (limit === null) return jsonRes({ detail: "Tham số limit phải là số nguyên hợp lệ." }, 422);
     const rows = db
       .prepare("SELECT id, event_type, severity, description, ip_address, user_agent, created_at FROM security_events WHERE user_id = ? ORDER BY id DESC LIMIT ?")
       .all(sess.user_id, limit);
@@ -918,6 +1764,8 @@ export async function handleAuthAndVietQrRoute(req: Request, segments: string[])
   if (method === "POST" && pathStr === "/vietqr/generate") {
     const sess = loadActiveUserSession(req);
     if (!sess) return jsonRes({ detail: "Bạn chưa đăng nhập." }, 401);
+    const csrfErr = requireCsrf(req, sess);
+    if (csrfErr) return csrfErr;
     const bank = db.prepare("SELECT * FROM user_bank_accounts WHERE user_id = ?").get(sess.user_id) as Record<string, unknown> | undefined;
     if (!bank) return jsonRes({ detail: "Bạn chưa khai báo số tài khoản ngân hàng trong Hồ sơ cá nhân (/profile)." }, 400);
     const body = (await req.json().catch(() => ({}))) as { amount_vnd?: number; add_info?: string; template?: string };

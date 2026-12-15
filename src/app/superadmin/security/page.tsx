@@ -261,9 +261,13 @@ function SecurityBody({ admin }: { admin: SuperAdminProfile }) {
                         className="text-[#DC2626]"
                         leftIcon={<Trash2 className="h-3.5 w-3.5" />}
                         onClick={async () => {
-                          await revokeSuperAdminSession(s.session_id);
-                          notify("success", "Đã thu hồi phiên quản trị");
-                          load();
+                          try {
+                            await revokeSuperAdminSession(s.session_id);
+                            notify("success", "Đã thu hồi phiên quản trị");
+                            load();
+                          } catch (err) {
+                            notify("error", "Thu hồi phiên thất bại", (err as Error).message);
+                          }
                         }}
                       >
                         Thu hồi
@@ -304,9 +308,13 @@ function SecurityBody({ admin }: { admin: SuperAdminProfile }) {
                   variant="outline"
                   size="sm"
                   onClick={async () => {
-                    await unblockIpAddress(b.ip_address);
-                    notify("success", `Đã gỡ chặn IP ${b.ip_address}`);
-                    load();
+                    try {
+                      await unblockIpAddress(b.ip_address);
+                      notify("success", `Đã gỡ chặn IP ${b.ip_address}`);
+                      load();
+                    } catch (err) {
+                      notify("error", "Gỡ chặn IP thất bại", (err as Error).message);
+                    }
                   }}
                 >
                   Gỡ chặn

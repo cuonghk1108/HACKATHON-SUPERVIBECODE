@@ -5,42 +5,14 @@
  * - Optionally proxies to an external FastAPI server if `USE_PYTHON_BACKEND=true` or an external `BACKEND_INTERNAL_URL` is set.
  */
 import { NextResponse } from "next/server";
-import { env, recordMetric } from "@/server/db";
+import { recordMetric } from "@/server/db";
 import { handleAuthAndVietQrRoute } from "@/server/auth-vietqr";
 import { handleCashflowAndOpsRoute } from "@/server/cashflow";
 import { handleSuperAdminRoute } from "@/server/superadmin";
+import { proxyToBackend, shouldProxyToExternalPython } from "@/server/proxy";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-function shouldProxyToExternalPython(): string | null {
-  const mode = env("USE_PYTHON_BACKEND", "").toLowerCase();
-  const extUrl = env("BACKEND_INTERNAL_URL", "").replace(/\/$/, "");
-  if (mode === "false") return null;
-  if (mode === "true" && extUrl) return extUrl;
-  if (extUrl && !extUrl.includes("127.0.0.1") && !extUrl.includes("localhost")) {
-    return extUrl;
-  }
-  return null;
-}
-
-async function proxyToBackend(req: Request, backendBase: string): Promise<NextResponse> {
-  const url = new URL(req.url);
-  const target = `${backendBase}${url.pathname}${url.search}`;
-  const headers = new Headers(req.headers);
-  headers.delete("host");
-  const init: RequestInit = {
-    method: req.method,
-    headers,
-    redirect: "manual",
-  };
-  if (req.method !== "GET" && req.method !== "HEAD") {
-    init.body = await req.arrayBuffer();
-  }
-  const upstream = await fetch(target, init);
-  const resHeaders = new Headers(upstream.headers);
-  return new NextResponse(upstream.body, { status: upstream.status, headers: resHeaders });
-}
 
 async function dispatch(req: Request, context: { params: Promise<{ path: string[] }> }): Promise<NextResponse> {
   const t0 = performance.now();

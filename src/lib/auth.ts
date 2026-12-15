@@ -198,7 +198,7 @@ async function apiJson<T>(
     if ((err as Error).name === "AbortError") {
       throw new ApiError("Yêu cầu xác thực hết thời gian chờ. Vui lòng kiểm tra kết nối và thử lại.");
     }
-    throw new ApiError("Không thể kết nối đến máy chủ xác thực Backend (127.0.0.1:8000).");
+    throw new ApiError("Không thể kết nối đến máy chủ xác thực. Vui lòng kiểm tra kết nối mạng và thử lại.");
   } finally {
     window.clearTimeout(timer);
   }
@@ -226,8 +226,22 @@ export async function registerWithEmail(payload: {
   full_name: string;
   email: string;
   password: string;
-}): Promise<{ authenticated: boolean; csrf_token: string; session_id: string; user: EnterpriseUser }> {
-  const data = await apiJson<{ authenticated: boolean; csrf_token: string; session_id: string; user: EnterpriseUser }>(
+}): Promise<{
+  authenticated: boolean;
+  pending_approval?: boolean;
+  message?: string;
+  csrf_token?: string | null;
+  session_id?: string | null;
+  user: EnterpriseUser;
+}> {
+  const data = await apiJson<{
+    authenticated: boolean;
+    pending_approval?: boolean;
+    message?: string;
+    csrf_token?: string | null;
+    session_id?: string | null;
+    user: EnterpriseUser;
+  }>(
     "/api/auth/register",
     {
       method: "POST",
@@ -235,7 +249,7 @@ export async function registerWithEmail(payload: {
       body: JSON.stringify(payload),
     },
   );
-  setCsrfToken(data.csrf_token);
+  if (data.csrf_token) setCsrfToken(data.csrf_token);
   return data;
 }
 

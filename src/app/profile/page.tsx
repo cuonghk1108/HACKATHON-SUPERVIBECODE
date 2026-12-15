@@ -396,7 +396,7 @@ export default function ProfilePage() {
                   type="text"
                   value={bankSearch}
                   onChange={(e) => setBankSearch(e.target.value)}
-                  placeholder="Tìm nhanh theo tên hoặc mã (VD: Vietcombank, MB, Techcombank, BIDV...)"
+                  placeholder="Tìm ngân hàng (VD: VCB, MB, Techcombank, BIDV...)"
                   className="mb-2 h-10 w-full rounded-[10px] border border-[#D0D5DD] bg-[#F9FAFB] px-3 text-[13px] text-[#101828] placeholder:text-[#98A2B3] focus:border-[#D71920] focus:bg-white focus:outline-none"
                 />
                 <div className="relative flex items-center">

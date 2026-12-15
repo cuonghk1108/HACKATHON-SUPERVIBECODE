@@ -251,7 +251,7 @@ class DemoClockRequest(BaseModel):
 def require_local_demo(request: Request):
     if os.getenv("CASHFLOW_ENABLE_DEMO_MUTATIONS") != "true" or os.getenv("CASHFLOW_INIT", "demo") != "demo":
         raise HTTPException(404, "Chức năng mô phỏng chưa bật.")
-    if request.client is None or request.client.host not in {"127.0.0.1", "::1"}:
+    if request.client is None or request.client.host not in {"127.0.0.1", "::1", "::ffff:127.0.0.1"}:
         raise HTTPException(403, "Chức năng mô phỏng chỉ dùng trên máy phát triển.")
 
 
@@ -265,6 +265,11 @@ def set_demo_clock(body: DemoClockRequest):
             (day,),
         )
     return {"as_of": day}
+
+
+def _current_demo_day(conn: sqlite3.Connection) -> str:
+    row = conn.execute("SELECT as_of FROM workspace_demo_clock WHERE id = 1").fetchone()
+    return row["as_of"] if row and row["as_of"] else "2026-12-10"
 
 
 @router.post("/demo/reset", dependencies=[Depends(require_local_demo)])
@@ -303,12 +308,69 @@ def reset_demo_workspace(
         conn.execute("UPDATE accounts SET balance_vnd = 30000000 WHERE id = 1")
         conn.execute("UPDATE ai03_schema SET mode = 'demo' WHERE version = 1")
         seed_demo(conn)
+        now = now_vn_iso()
 
         if preset == "s01_start":
             conn.execute("DELETE FROM stock_movements WHERE source_type = 'ORDER_FULFILL' AND source_id = 'ORD-001'")
             conn.execute("DELETE FROM promises")
             conn.execute("DELETE FROM bills")
             conn.execute("INSERT INTO sales_history (sku,sale_on,quantity) VALUES ('COF001','2026-12-11',5)")
+            return {"ok": True, "preset": preset, "balance_vnd": 30_000_000}
+
+        if preset == "cash_only":
+            conn.execute("UPDATE accounts SET balance_vnd = 25000000 WHERE id = 1")
+            conn.execute("UPDATE bills SET amount_vnd = 65000000 WHERE bill_id = 'PAY-001'")
+            conn.execute("UPDATE promises SET due_date = '2026-12-14', status = 'scheduled' WHERE promise_id = 'PROM-002'")
+            conn.execute("DELETE FROM stock_movements WHERE sku = 'COF001'")
+            conn.execute(
+                "INSERT INTO stock_movements (sku, direction, quantity, source_type, source_id, moved_on) VALUES ('COF001', 'IN', 35, 'OPENING', 'OPEN-01', '2026-11-01')"
+            )
+            conn.execute(
+                "INSERT INTO payment_requests (request_id, invoice_id, amount_vnd, reference, status, created_at) VALUES ('PR-1', 'INV-001', 20000000, 'DEMO-QR-001', 'pending', ?)",
+                (now,),
+            )
+            return {"ok": True, "preset": preset, "balance_vnd": 25_000_000}
+
+        if preset == "watch":
+            conn.execute("UPDATE accounts SET balance_vnd = 75000000 WHERE id = 1")
+            conn.execute("UPDATE bills SET amount_vnd = 40000000 WHERE bill_id = 'PAY-001'")
+            conn.execute("UPDATE promises SET due_date = '2026-12-15', status = 'scheduled' WHERE promise_id = 'PROM-002'")
+            conn.execute("DELETE FROM stock_movements WHERE sku = 'COF001'")
+            conn.execute(
+                "INSERT INTO stock_movements (sku, direction, quantity, source_type, source_id, moved_on) VALUES ('COF001', 'IN', 11, 'OPENING', 'OPEN-01', '2026-11-01')"
+            )
+            conn.execute(
+                "INSERT INTO payment_requests (request_id, invoice_id, amount_vnd, reference, status, created_at) VALUES ('PR-1', 'INV-001', 20000000, 'DEMO-QR-001', 'pending', ?)",
+                (now,),
+            )
+            return {"ok": True, "preset": preset, "balance_vnd": 75_000_000}
+
+        if preset == "ok":
+            conn.execute("UPDATE accounts SET balance_vnd = 95000000 WHERE id = 1")
+            conn.execute("UPDATE bills SET amount_vnd = 40000000 WHERE bill_id = 'PAY-001'")
+            conn.execute("DELETE FROM promises")
+            conn.execute(
+                "INSERT INTO promises (promise_id, bill_id, amount_vnd, due_date, status, source_message, created_at) VALUES ('PROM-001', 'INV-001', 25000000, '2026-12-14', 'scheduled', 'Phần còn lại 25tr chuyển ngày 14/12', ?)",
+                (now,),
+            )
+            conn.execute(
+                "INSERT INTO payment_requests (request_id, invoice_id, amount_vnd, reference, status, created_at) VALUES ('PR-1', 'INV-001', 20000000, 'DEMO-QR-001', 'paid', ?)",
+                (now,),
+            )
+            conn.execute(
+                "INSERT INTO payment_events (transaction_id, reference, amount_vnd, result, invoice_id, recorded_on, created_at) VALUES ('TXN-DEMO-001', 'DEMO-QR-001', 20000000, 'recorded', 'INV-001', '2026-12-10', ?)",
+                (now,),
+            )
+            conn.execute("DELETE FROM stock_movements WHERE sku = 'COF001'")
+            conn.execute(
+                "INSERT INTO stock_movements (sku, direction, quantity, source_type, source_id, moved_on) VALUES ('COF001', 'IN', 32, 'OPENING', 'OPEN-01', '2026-11-01')"
+            )
+            return {"ok": True, "preset": preset, "balance_vnd": 95_000_000}
+
+        conn.execute(
+            "INSERT OR IGNORE INTO payment_requests (request_id, invoice_id, amount_vnd, reference, status, created_at) VALUES ('PR-1', 'INV-001', 20000000, 'DEMO-QR-001', 'pending', ?)",
+            (now,),
+        )
 
     return {"ok": True, "preset": preset, "balance_vnd": 30_000_000}
 
@@ -326,6 +388,21 @@ def _col_index(cell_ref: str) -> int:
     return idx - 1
 
 
+MAX_ZIP_ENTRIES = 200
+MAX_ZIP_ENTRY_BYTES = 15 * 1024 * 1024
+MAX_ZIP_TOTAL_BYTES = 30 * 1024 * 1024
+MAX_XLSX_COLS = 256
+
+
+def _safe_xml_frombytes(raw: bytes) -> ET.Element:
+    if b"<!DOCTYPE" in raw or b"<!ENTITY" in raw:
+        raise ValueError("Tệp Excel chứa cấu trúc XML không an toàn.")
+    try:
+        return ET.fromstring(raw)
+    except ET.ParseError as exc:
+        raise ValueError("Nội dung XML của tệp Excel bị hỏng.") from exc
+
+
 def parse_xlsx_bytes(data: bytes) -> tuple[str, list[tuple[int, list[str]]]]:
     """Parse first worksheet of an .xlsx file into (sheet_name, [(excel_row_num, [cell_values...])])."""
     ns = {"main": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
@@ -335,10 +412,28 @@ def parse_xlsx_bytes(data: bytes) -> tuple[str, list[tuple[int, list[str]]]]:
         raise ValueError("Tệp không phải định dạng Excel (.xlsx) hợp lệ.") from exc
 
     with zf:
+        infos = zf.infolist()
+        if len(infos) > MAX_ZIP_ENTRIES:
+            raise ValueError("Tệp Excel chứa quá nhiều thành phần nén.")
+        total_uncompressed = 0
+        for info in infos:
+            if info.file_size > MAX_ZIP_ENTRY_BYTES:
+                raise ValueError("Nội dung giải nén của tệp Excel vượt giới hạn an toàn.")
+            total_uncompressed += info.file_size
+        if total_uncompressed > MAX_ZIP_TOTAL_BYTES:
+            raise ValueError("Tổng dung lượng giải nén của tệp Excel vượt giới hạn an toàn.")
+
+        def read_limited(member: str) -> bytes:
+            with zf.open(member) as fh:
+                blob = fh.read(MAX_ZIP_ENTRY_BYTES + 1)
+            if len(blob) > MAX_ZIP_ENTRY_BYTES:
+                raise ValueError("Nội dung giải nén của tệp Excel vượt giới hạn an toàn.")
+            return blob
+
         names = set(zf.namelist())
         shared_strings: list[str] = []
         if "xl/sharedStrings.xml" in names:
-            root = ET.fromstring(zf.read("xl/sharedStrings.xml"))
+            root = _safe_xml_frombytes(read_limited("xl/sharedStrings.xml"))
             for si in root.findall("main:si", ns):
                 parts = [t.text or "" for t in si.findall(".//main:t", ns)]
                 shared_strings.append("".join(parts))
@@ -347,7 +442,7 @@ def parse_xlsx_bytes(data: bytes) -> tuple[str, list[tuple[int, list[str]]]]:
         sheet_index = 0
         target = None
         if "xl/workbook.xml" in names:
-            wb = ET.fromstring(zf.read("xl/workbook.xml"))
+            wb = _safe_xml_frombytes(read_limited("xl/workbook.xml"))
             sheets = wb.findall(".//main:sheets/main:sheet", ns)
             sheet_index = next((i for i, element in enumerate(sheets) if element.get("name", "").casefold() == "orders"), 0)
             if sheets:
@@ -356,14 +451,14 @@ def parse_xlsx_bytes(data: bytes) -> tuple[str, list[tuple[int, list[str]]]]:
                 rel_id = sheet_el.get("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id")
                 rel_path = "xl/_rels/workbook.xml.rels"
                 if rel_id and rel_path in names:
-                    rels = ET.fromstring(zf.read(rel_path))
+                    rels = _safe_xml_frombytes(read_limited(rel_path))
                     target = next((row.get("Target") for row in rels if row.get("Id") == rel_id), None)
 
         sheet_path = (target.lstrip("/") if target.startswith("/") else posixpath.normpath("xl/" + target)) if target else f"xl/worksheets/sheet{sheet_index + 1}.xml"
         if sheet_path not in names:
             raise ValueError("Không tìm thấy trang tính (worksheet) trong tệp Excel.")
 
-        ws = ET.fromstring(zf.read(sheet_path))
+        ws = _safe_xml_frombytes(read_limited(sheet_path))
         rows_out: list[tuple[int, list[str]]] = []
         for idx_r, row_el in enumerate(ws.findall(".//main:sheetData/main:row", ns), start=1):
             row_num = int(row_el.attrib.get("r", idx_r))
@@ -372,6 +467,8 @@ def parse_xlsx_bytes(data: bytes) -> tuple[str, list[tuple[int, list[str]]]]:
             for c_el in row_el.findall("main:c", ns):
                 ref = c_el.attrib.get("r", "")
                 col_i = _col_index(ref) if ref else len(cells)
+                if col_i < 0 or col_i >= MAX_XLSX_COLS:
+                    raise ValueError("Tệp Excel chứa tham chiếu cột vượt giới hạn cho phép.")
                 max_c = max(max_c, col_i)
                 ctype = c_el.attrib.get("t", "")
                 val = ""
@@ -474,11 +571,13 @@ def build_xlsx_bytes(sheets: list[tuple[str, list[list[Any]]]]) -> bytes:
 
 
 def _parse_int(value: str) -> int | None:
-    cleaned = re.sub(r"[^\d\-]", "", str(value).strip())
-    if not cleaned or cleaned == "-":
+    raw = str(value).strip()
+    if not re.fullmatch(r"(?:\d+|\d{1,3}(?:[., ]\d{3})+)", raw):
         return None
+    cleaned = re.sub(r"[., ]", "", raw)
     try:
-        return int(cleaned)
+        n = int(cleaned)
+        return n if n <= MAX_VND else None
     except ValueError:
         return None
 
@@ -541,6 +640,8 @@ def validate_order_rows(
 
         if qty is None or qty <= 0:
             reasons.append(f"Số lượng '{qty_raw}' phải là số nguyên dương.")
+        if price_raw and (price_override is None or price_override <= 0):
+            reasons.append(f"Đơn giá '{price_raw}' phải là số nguyên dương.")
 
         if reasons:
             error_rows.append(
@@ -779,17 +880,18 @@ def list_orders(response: Response):
 # ---------------------------------------------------------------------------
 @router.get("/inventory/products")
 def list_inventory_products(
-    as_of: str = Query("2026-12-10"),
+    as_of: date | None = Query(None),
     order_id: str = Query("ORD-001"),
     response: Response = None,
 ):
     if response is not None:
         response.headers["Cache-Control"] = "no-store"
     with db_session() as conn:
+        eff_day = as_of.isoformat() if as_of else _current_demo_day(conn)
         catalog = get_catalog(conn)
         out = []
         for sku, meta in catalog.items():
-            stock = get_sku_stock(conn, sku, as_of)
+            stock = get_sku_stock(conn, sku, eff_day)
             table = "stock_movements" if meta["in_ai03"] else "extra_stock_movements"
             sql = f"SELECT COALESCE(SUM(quantity),0) FROM {table} WHERE sku=? AND source_type='ORDER_FULFILL' AND source_id=?"
             fulfilled_ord001 = conn.execute(sql, (sku, "ORD-001")).fetchone()[0]
@@ -804,12 +906,12 @@ def list_inventory_products(
                     "order_qty": expected,
                 }
             )
-    return {"as_of": as_of, "products": out}
+    return {"as_of": eff_day, "products": out}
 
 
 @router.get("/products/barcode/{code}")
-def lookup_barcode(code: str, order_id: str = Query("ORD-001"), as_of: date = Query(date(2026, 12, 10))):
-    rows = list_inventory_products(as_of.isoformat(), order_id)["products"]
+def lookup_barcode(code: str, order_id: str = Query("ORD-001"), as_of: date | None = Query(None)):
+    rows = list_inventory_products(as_of, order_id)["products"]
     code = code.strip().upper()
     product = next((row for row in rows if code in {row["sku"].upper(), row["barcode"].upper()}), None)
     if not product:
@@ -1121,7 +1223,7 @@ class WebhookEvent(BaseModel):
     transaction_id: str = Field(min_length=1, max_length=100)
     reference: str = Field(min_length=1, max_length=100)
     amount_vnd: int = Field(gt=0, le=MAX_VND, strict=True)
-    recorded_on: str | None = None
+    recorded_on: date | None = None
 
 
 @router.post("/payment-requests", status_code=201)
@@ -1147,8 +1249,13 @@ def create_payment_request(
         if body.amount_vnd > rem:
             raise HTTPException(422, f"Số tiền QR vượt quá phần còn nợ ({rem:,} đ).")
 
-        count = conn.execute("SELECT COUNT(*) AS c FROM payment_requests").fetchone()["c"]
-        seq = int(count) + 1
+        existing_ids = [r[0] for r in conn.execute("SELECT request_id FROM payment_requests").fetchall()]
+        max_seq = 0
+        for rid in existing_ids:
+            m = re.fullmatch(r"PR-(\d+)", str(rid))
+            if m:
+                max_seq = max(max_seq, int(m.group(1)))
+        seq = max_seq + 1
         reference = f"DEMO-QR-{seq:03d}"
         request_id = f"PR-{seq}"
         conn.execute(
@@ -1205,7 +1312,7 @@ def payment_webhook(
                 result = "amount_mismatch"
 
         clock = conn.execute("SELECT as_of FROM workspace_demo_clock WHERE id=1").fetchone()
-        rec_date = event.recorded_on or (clock[0] if clock else "2026-12-11")
+        rec_date = event.recorded_on.isoformat() if event.recorded_on else (clock[0] if clock else "2026-12-11")
         conn.execute(
             """
             INSERT INTO payment_events (transaction_id, reference, amount_vnd, result, invoice_id, recorded_on, created_at)
@@ -1249,16 +1356,17 @@ def simulate_payment(event: WebhookEvent, response: Response):
 # Operations Report Export: operations.xlsx
 # ---------------------------------------------------------------------------
 @router.get("/reports/operations")
-def operations_report(as_of: date = Query(date(2026, 12, 10))):
+def operations_report(as_of: date | None = Query(None)):
     from .ai03 import calculate
 
     with db_session() as conn:
+        eff_date = as_of or date.fromisoformat(_current_demo_day(conn))
         catalog = get_catalog(conn)
-        cf = calculate(as_of, None, 0)
+        cf = calculate(eff_date, None, 0)
         invoices = cf["invoices"]
         summary = [
             ["Chỉ tiêu", "Giá trị (VNĐ / Đơn vị)"],
-            ["Ngày mốc", as_of.isoformat()],
+            ["Ngày mốc", eff_date.isoformat()],
             ["Doanh thu", sum(item["total_vnd"] for item in invoices)],
             ["Đã thu", sum(item["received_vnd"] for item in invoices)],
             ["Phải thu", sum(max(0, item["total_vnd"] - item["received_vnd"]) for item in invoices)],
@@ -1281,13 +1389,13 @@ def operations_report(as_of: date = Query(date(2026, 12, 10))):
             sku = item["sku"]
             stock.append([sku, catalog.get(sku, {}).get("name", sku), item["stock"], item["reorder_point"],
                           item["order_qty"], "Cần nhập" if item["order_qty"] else "Ổn định"])
-    return {"as_of": as_of.isoformat(), "sheets": [
+    return {"as_of": eff_date.isoformat(), "sheets": [
         {"name": "TongHop", "rows": summary}, {"name": "CongNoBanHang", "rows": bills}, {"name": "TonKhoCanhBao", "rows": stock},
     ]}
 
 
 @router.get("/reports/operations.xlsx")
-def export_operations_xlsx(as_of: date = Query(date(2026, 12, 10))):
+def export_operations_xlsx(as_of: date | None = Query(None)):
     report = operations_report(as_of)
     xlsx_bytes = build_xlsx_bytes([(sheet["name"], sheet["rows"]) for sheet in report["sheets"]])
     return StreamingResponse(

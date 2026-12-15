@@ -1,13 +1,16 @@
 """Local FastAPI entry point with Enterprise Auth, Super Admin Control Center, Google OAuth 2.0, VietQR, AI01-AI03, Ledger, and Zalo OpenAPI."""
+from contextlib import asynccontextmanager
 import os
 from pathlib import Path
+import sys
 import time
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=False)
+if not os.getenv("PYTEST_CURRENT_TEST") and "unittest" not in sys.modules:
+    load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=False)
 
 from .routers.ai01 import router, get_contacts
 from .routers import ai02, ai03, auth_enterprise, auth_zalo, ledger, superadmin, vietqr_callback, workspace_ops, zalo
@@ -34,7 +37,20 @@ def _cors_origins() -> list[str]:
     return origins
 
 
-app = FastAPI(title="CashFlow Guard AI • Enterprise Financial Intelligence & Control Center API")
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    try:
+        maybe_bootstrap_from_env()
+    except Exception:
+        # Never crash API startup on optional bootstrap env issues
+        pass
+    yield
+
+
+app = FastAPI(
+    title="CashFlow Guard AI • Enterprise Financial Intelligence & Control Center API",
+    lifespan=_lifespan,
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins(),
@@ -67,15 +83,6 @@ async def _telemetry_middleware(request: Request, call_next):
 @app.get("/api/healthz")
 def healthz():
     return {"status": "ok", "service": "cashflow-guard-ai"}
-
-
-@app.on_event("startup")
-def _startup_bootstrap_superadmin():
-    try:
-        maybe_bootstrap_from_env()
-    except Exception:
-        # Never crash API startup on optional bootstrap env issues
-        pass
 
 
 app.include_router(superadmin.router)

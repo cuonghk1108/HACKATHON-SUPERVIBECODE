@@ -22,6 +22,33 @@ const _startedAtMs = Date.now();
 let _totalRequests = 0;
 let _totalErrors = 0;
 const _latencies: number[] = [];
+const _rateBuckets = new Map<string, number[]>();
+
+export function checkRateLimit(bucketKey: string, limit: number, windowSeconds: number): boolean {
+  const now = Date.now();
+  const cutoff = now - windowSeconds * 1000;
+  const arr = (_rateBuckets.get(bucketKey) || []).filter((ts) => ts >= cutoff);
+  if (arr.length >= limit) {
+    _rateBuckets.set(bucketKey, arr);
+    return false;
+  }
+  arr.push(now);
+  _rateBuckets.set(bucketKey, arr);
+  if (_rateBuckets.size > 5000) {
+    for (const [k, v] of _rateBuckets.entries()) {
+      if (!v.length || v[v.length - 1] < cutoff) _rateBuckets.delete(k);
+    }
+  }
+  return true;
+}
+
+export function parseBoundedInt(raw: string | null | undefined, fallback: number, min: number, max: number): number | null {
+  if (raw === null || raw === undefined || raw.trim() === "") return fallback;
+  if (!/^-?\d+$/.test(raw.trim())) return null;
+  const n = Number(raw.trim());
+  if (!Number.isSafeInteger(n)) return null;
+  return Math.min(max, Math.max(min, n));
+}
 
 export function loadBackendEnvOnce(): void {
   if (_envLoaded) return;
@@ -71,15 +98,19 @@ export function getTelemetry() {
   const sorted = [..._latencies].sort((a, b) => a - b);
   const p95 = sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] : 0;
   const uptimeSec = Math.max(1, Math.floor((Date.now() - _startedAtMs) / 1000));
+  const memMb = Number((process.memoryUsage().rss / (1024 * 1024)).toFixed(1));
   return {
     uptime_seconds: uptimeSec,
     total_requests: _totalRequests,
     requests_per_minute: Number(((_totalRequests / uptimeSec) * 60).toFixed(1)),
+    requests_last_5m: _latencies.length,
     error_count: _totalErrors,
+    server_errors_last_5m: _totalErrors,
     error_rate_pct: _totalRequests ? Number(((_totalErrors / _totalRequests) * 100).toFixed(2)) : 0,
     avg_latency_ms: Number(avg.toFixed(1)),
     p95_latency_ms: Number(p95.toFixed(1)),
-    memory_mb: Number((process.memoryUsage().rss / (1024 * 1024)).toFixed(1)),
+    memory_mb: memMb,
+    process_memory_mb: memMb,
   };
 }
 
@@ -194,7 +225,12 @@ export function parseCookies(req: Request): Record<string, string> {
     if (idx <= 0) continue;
     const k = part.slice(0, idx).trim();
     const v = part.slice(idx + 1).trim();
-    if (k) map[k] = decodeURIComponent(v);
+    if (!k) continue;
+    try {
+      map[k] = decodeURIComponent(v);
+    } catch {
+      map[k] = v;
+    }
   }
   return map;
 }
@@ -216,9 +252,14 @@ export function buildCookieHeader(
 }
 
 export function clientIp(req: Request): string {
-  const fwd = req.headers.get("x-forwarded-for") || "";
-  if (fwd) return fwd.split(",")[0].trim().slice(0, 64);
-  return (req.headers.get("x-real-ip") || "unknown").slice(0, 64);
+  const trustProxy = env("TRUST_PROXY", "false").toLowerCase();
+  if (trustProxy === "true" || trustProxy === "1") {
+    const fwd = req.headers.get("x-forwarded-for") || "";
+    if (fwd) return fwd.split(",")[0].trim().slice(0, 64);
+  }
+  const realIp = (req.headers.get("x-real-ip") || "").trim();
+  if (realIp) return realIp.slice(0, 64);
+  return "127.0.0.1";
 }
 
 // --- RFC 6238 TOTP (SHA-1, 6 digits, 30s) ---
@@ -904,8 +945,9 @@ function seedInitialData(db: DatabaseSync): void {
   // Bootstrap initial Super Admin if zero active SUPER_ADMIN exists
   const saCount = (db.prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'super_admin' AND status = 'active'").get() as { c: number }).c;
   if (saCount === 0) {
-    const saEmail = normalizeEmail(env("SUPERADMIN_BOOTSTRAP_EMAIL", "superadmin@cashflowguard.vn"));
-    const saPass = env("SUPERADMIN_BOOTSTRAP_PASSWORD", "SuperAdmin#Guard2026!");
+    const isProd = env("APP_ENV", "development").toLowerCase() === "production" && env("CASHFLOW_INIT", "demo").toLowerCase() !== "demo";
+    const saEmail = normalizeEmail(env("SUPERADMIN_BOOTSTRAP_EMAIL", isProd ? "" : "superadmin@cashflowguard.vn"));
+    const saPass = env("SUPERADMIN_BOOTSTRAP_PASSWORD", isProd ? "" : "SuperAdmin#Guard2026!");
     const saName = env("SUPERADMIN_BOOTSTRAP_NAME", "Super Admin · CashFlow Guard AI");
     if (saEmail && saPass.length >= 12) {
       const saId = `SA-${randomHex(7)}`;

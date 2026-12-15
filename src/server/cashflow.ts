@@ -218,6 +218,20 @@ function parseVietnameseDate(clause: string, anchorIso: string): { date: string 
   return { date: null, isVague: false };
 }
 
+function nextSeqId(db: ReturnType<typeof getDb>, table: "payment_requests" | "promises", col: "request_id" | "promise_id", prefix: string): number {
+  const rows = db.prepare(`SELECT ${col} AS id FROM ${table}`).all() as Array<{ id: string }>;
+  let maxNum = 0;
+  const re = new RegExp(`^${prefix}(\\d+)$`);
+  for (const r of rows) {
+    const m = re.exec(String(r.id));
+    if (m) {
+      const n = Number(m[1]);
+      if (n > maxNum) maxNum = n;
+    }
+  }
+  return maxNum + 1;
+}
+
 function validDate(day: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
   const date = new Date(`${day}T00:00:00Z`);
@@ -769,9 +783,29 @@ export async function handleCashflowAndOpsRoute(req: Request, segments: string[]
     });
   }
 
+  if (method === "GET" && (pathStr === "/ledger/summary" || pathStr === "/debts")) {
+    const cf = computeCashflowSnapshot(demoDay());
+    const unpaidRec = cf.invoices.reduce((s, inv) => s + Math.max(0, inv.total_vnd - inv.received_vnd), 0);
+    const openPayables = cf.payables.filter((p) => p.status !== "paid");
+    const unpaidPay = openPayables.reduce((s, p) => s + p.amount_vnd, 0);
+    const summary = {
+      bank_balance_vnd: cf.balance_vnd,
+      unpaid_receivables_vnd: unpaidRec,
+      unpaid_payables_vnd: unpaidPay,
+      available_after_payables_vnd: cf.balance_vnd - unpaidPay,
+    };
+    if (pathStr === "/ledger/summary") return jsonRes(summary);
+    return jsonRes({
+      ...summary,
+      receivable_count: cf.invoices.filter((i) => i.total_vnd > i.received_vnd).length,
+      payable_count: openPayables.length,
+      bills: db.prepare("SELECT * FROM bills WHERE status != 'paid' ORDER BY direction, due_date, bill_id").all(),
+    });
+  }
+
   if (method === "GET" && ["/cashflow", "/forecast/cashflow", "/forecast/inventory", "/invoices"].includes(pathStr)) {
     const day = url.searchParams.get("as_of") || demoDay();
-    if (!validDate(day)) return jsonRes({ detail: "Ngày dự báo không hợp lệ." }, 422);
+    if (!validDate(day) || Number(day.slice(0, 4)) >= 9999) return jsonRes({ detail: "Ngày dự báo không hợp lệ." }, 422);
     const snapshot = computeCashflowSnapshot(day);
     if (pathStr === "/invoices") return jsonRes({ invoices: snapshot.invoices });
     if (pathStr === "/forecast/inventory") return jsonRes({ as_of: day, items: snapshot.items, warnings: snapshot.warnings });
@@ -779,12 +813,26 @@ export async function handleCashflowAndOpsRoute(req: Request, segments: string[]
   }
 
   if (method === "POST" && pathStr === "/cashflow/scenarios") {
-    const body = (await req.json().catch(() => ({}))) as { as_of?: string; promise_id?: string; invoice_id?: string; delay_days?: number };
-    const snap = computeCashflowSnapshot(
-      body.as_of || "2026-12-10",
-      body.promise_id || body.invoice_id || null,
-      Number(body.delay_days || 0),
-    );
+    const rawBody = await req.json().catch(() => null);
+    if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
+      return jsonRes({ detail: "Dữ liệu kịch bản mô phỏng không hợp lệ." }, 422);
+    }
+    const body = rawBody as { as_of?: unknown; promise_id?: unknown; invoice_id?: unknown; delay_days?: unknown };
+    const asOfRaw = body.as_of === undefined || body.as_of === null ? demoDay() : body.as_of;
+    if (typeof asOfRaw !== "string" || !validDate(asOfRaw) || Number(asOfRaw.slice(0, 4)) >= 9999) {
+      return jsonRes({ detail: "Ngày mốc mô phỏng (as_of) không hợp lệ." }, 422);
+    }
+    const delayRaw = body.delay_days === undefined || body.delay_days === null ? 0 : body.delay_days;
+    if (typeof delayRaw !== "number" || !Number.isSafeInteger(delayRaw) || delayRaw < 0 || delayRaw > 365) {
+      return jsonRes({ detail: "Số ngày trễ (delay_days) phải là số nguyên từ 0 đến 365." }, 422);
+    }
+    const targetId =
+      typeof body.promise_id === "string" && body.promise_id.trim()
+        ? body.promise_id.trim()
+        : typeof body.invoice_id === "string" && body.invoice_id.trim()
+          ? body.invoice_id.trim()
+          : null;
+    const snap = computeCashflowSnapshot(asOfRaw, targetId, delayRaw);
     return jsonRes({
       forecast: snap.forecast,
       items: snap.items,
@@ -801,18 +849,19 @@ export async function handleCashflowAndOpsRoute(req: Request, segments: string[]
     const invId = String(body.invoice_id || "INV-001");
     const amt = Number(body.amount_vnd);
     if (!Number.isSafeInteger(amt) || amt <= 0) return jsonRes({ detail: "Số tiền QR phải lớn hơn 0." }, 422);
-    const invoice = computeCashflowSnapshot().invoices.find((item) => item.invoice_id === invId);
-    if (!invoice || amt > invoice.total_vnd - invoice.received_vnd) {
-      return jsonRes({ detail: "Số tiền yêu cầu vượt phần còn phải thu." }, 422);
-    }
-    const cnt = (db.prepare("SELECT COUNT(*) AS c FROM payment_requests").get() as { c: number }).c;
-    const seq = Number(cnt) + 1;
-    const reference = `DEMO-QR-${String(seq).padStart(3, "0")}`;
-    const requestId = `PR-${seq}`;
-    db.prepare(
-      "INSERT INTO payment_requests (request_id, invoice_id, amount_vnd, reference, status, created_at) VALUES (?, ?, ?, ?, 'pending', ?)",
-    ).run(requestId, invId, amt, reference, nowVnIso());
-    return jsonRes({ request_id: requestId, invoice_id: invId, amount_vnd: amt, reference, status: "pending" }, 201);
+    return inTransaction(db, () => {
+      const invoice = computeCashflowSnapshot(demoDay()).invoices.find((item) => item.invoice_id === invId);
+      if (!invoice || amt > invoice.total_vnd - invoice.received_vnd) {
+        return jsonRes({ detail: "Số tiền yêu cầu vượt phần còn phải thu." }, 422);
+      }
+      const seq = nextSeqId(db, "payment_requests", "request_id", "PR-");
+      const reference = `DEMO-QR-${String(seq).padStart(3, "0")}`;
+      const requestId = `PR-${seq}`;
+      db.prepare(
+        "INSERT INTO payment_requests (request_id, invoice_id, amount_vnd, reference, status, created_at) VALUES (?, ?, ?, ?, 'pending', ?)",
+      ).run(requestId, invId, amt, reference, nowVnIso());
+      return jsonRes({ request_id: requestId, invoice_id: invId, amount_vnd: amt, reference, status: "pending" }, 201);
+    });
   }
 
   if (method === "POST" && pathStr === "/demo/payments/simulate") {
@@ -864,7 +913,7 @@ export async function handleCashflowAndOpsRoute(req: Request, segments: string[]
       ).run(txId, ref, amt, result, String(reqRow.invoice_id), recordedOn, nowIso);
 
       if (result === "amount_mismatch") {
-        db.prepare("UPDATE payment_requests SET status = 'needs_reconciliation' WHERE request_id = ?").run(String(reqRow.request_id));
+        db.prepare("UPDATE payment_requests SET status = 'needs_review' WHERE request_id = ?").run(String(reqRow.request_id));
       } else if (result === "recorded") {
         db.prepare("UPDATE payment_requests SET status = 'paid' WHERE request_id = ?").run(String(reqRow.request_id));
         db.prepare("UPDATE accounts SET balance_vnd = balance_vnd + ?, updated_at = ? WHERE id = 1").run(amt, nowIso);
@@ -907,8 +956,8 @@ export async function handleCashflowAndOpsRoute(req: Request, segments: string[]
         db.prepare("UPDATE promises SET status = 'confirmed' WHERE promise_id = ?").run(existing.promise_id);
         return jsonRes({ promise_id: existing.promise_id, status: "confirmed" });
       }
-      const count = Number(db.prepare("SELECT COUNT(*) AS c FROM promises").get()?.c);
-      const pid = "PROM-" + String(count + 1).padStart(3, "0");
+      const seq = nextSeqId(db, "promises", "promise_id", "PROM-");
+      const pid = "PROM-" + String(seq).padStart(3, "0");
       const status = dueDate ? "confirmed" : "pending_review";
       db.prepare(
         "INSERT INTO promises (promise_id, bill_id, amount_vnd, due_date, status, source_message, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -957,7 +1006,10 @@ export async function handleCashflowAndOpsRoute(req: Request, segments: string[]
     if (!msg) return jsonRes({ detail: "Nội dung tin nhắn không được để trống." }, 422);
 
     const remainingVnd = Math.max(0, Math.round(Number(body.remaining_vnd ?? 45_000_000)));
-    const anchorIso = (body.sent_at || "2026-12-10").slice(0, 10);
+    if (body.sent_at !== undefined && body.sent_at !== null && typeof body.sent_at !== "string") {
+      return jsonRes({ detail: "Trường sent_at phải là chuỗi ngày ISO hợp lệ." }, 422);
+    }
+    const anchorIso = (typeof body.sent_at === "string" && body.sent_at.trim() ? body.sent_at.trim() : demoDay()).slice(0, 10);
     const pii = sanitizeVietnamesePii(msg);
 
     // 1. Try real Gemini structured extraction first if GEMINI_API_KEY is configured
@@ -988,8 +1040,8 @@ export async function handleCashflowAndOpsRoute(req: Request, segments: string[]
           const existing = db.prepare("SELECT 1 FROM promises WHERE bill_id = ? AND amount_vnd = ? AND due_date IS ?")
             .get(billId, draft.amount_vnd, draft.expected_on);
           if (existing) continue;
-          const count = Number(db.prepare("SELECT COUNT(*) AS c FROM promises").get()?.c);
-          const pid = "PROM-" + String(count + 1).padStart(3, "0");
+          const seq = nextSeqId(db, "promises", "promise_id", "PROM-");
+          const pid = "PROM-" + String(seq).padStart(3, "0");
           db.prepare(
             "INSERT INTO promises (promise_id, bill_id, amount_vnd, due_date, status, source_message, created_at) VALUES (?, ?, ?, ?, 'pending_review', ?, ?)",
           ).run(pid, billId, draft.amount_vnd, draft.expected_on, draft.evidence, nowVnIso());
@@ -1012,12 +1064,14 @@ export async function handleCashflowAndOpsRoute(req: Request, segments: string[]
   }
 
   if (method === "GET" && pathStr === "/inventory/products") {
+    const asOf = url.searchParams.get("as_of") || demoDay();
+    if (!validDate(asOf)) return jsonRes({ detail: "Ngày kiểm kê tồn kho không hợp lệ." }, 422);
     const rows = db.prepare("SELECT * FROM products ORDER BY sku ASC").all() as Array<Record<string, unknown>>;
     const orderId = url.searchParams.get("order_id") || "ORD-001";
     const shipped = db.prepare("SELECT quantity FROM stock_movements WHERE source_type='ORDER_FULFILL' AND source_id=? AND sku=?");
     const ordered = db.prepare("SELECT SUM(qty) AS quantity FROM order_items WHERE order_id=? AND sku=?");
     return jsonRes({
-      as_of: url.searchParams.get("as_of") || "2026-12-10",
+      as_of: asOf,
       products: rows.map((p) => ({
         ...p,
         ord001_fulfilled_qty: Number(shipped.get("ORD-001", String(p.sku))?.quantity || 0),
@@ -1338,18 +1392,32 @@ export async function handleCashflowAndOpsRoute(req: Request, segments: string[]
     }
 
     if (!canCommit) {
-      return jsonRes(
-        { detail: `Tệp còn ${errorRows.length} dòng lỗi (không tự ý sửa dữ liệu). Vui lòng kiểm tra và tải lại tệp đúng.` },
-        422,
-      );
-    }
-
-    if (db.prepare("SELECT order_id FROM orders WHERE order_id = ?").get(orderId)) {
-      return jsonRes({ detail: "Mã đơn đã tồn tại. Kiểm tra tệp trước khi nhập." }, 409);
+      const detail =
+        errorRows.length > 0
+          ? `Tệp còn ${errorRows.length} dòng lỗi (không tự ý sửa dữ liệu). Vui lòng kiểm tra và tải lại tệp đúng.`
+          : validRows.length === 0
+            ? "Tệp không có dòng hàng hợp lệ để ghi nhận."
+            : "Mỗi tệp chỉ được chứa một mã đơn và một khách hàng.";
+      return jsonRes({ detail }, 422);
     }
 
     const now = nowVnIso();
-    inTransaction(db, () => {
+    return inTransaction(db, () => {
+      const dupInTx = db
+        .prepare("SELECT order_id, total_vnd FROM import_batches WHERE file_hash = ?")
+        .get(fileHash) as { order_id: string; total_vnd: number } | undefined;
+      if (dupInTx) {
+        return jsonRes({
+          status: "duplicate",
+          message: `Đã nhận diện tệp trùng (SHA-256 khớp đơn ${dupInTx.order_id}). Không tạo đơn hàng mới.`,
+          order_id: dupInTx.order_id,
+          file_hash: fileHash,
+          total_vnd: Number(dupInTx.total_vnd),
+        }, 409);
+      }
+      if (db.prepare("SELECT order_id FROM orders WHERE order_id = ?").get(orderId)) {
+        return jsonRes({ detail: "Mã đơn đã tồn tại. Kiểm tra tệp trước khi nhập." }, 409);
+      }
       db.prepare(
         "INSERT INTO orders (order_id, customer_name, status, total_vnd, invoice_id, file_hash, created_at) VALUES (?, ?, 'confirmed', ?, NULL, ?, ?)",
       ).run(orderId, customerName, totalVnd, fileHash, now);
@@ -1362,12 +1430,11 @@ export async function handleCashflowAndOpsRoute(req: Request, segments: string[]
       db.prepare(
         "INSERT INTO import_batches (file_hash, filename, customer_name, order_id, total_vnd, row_count, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
       ).run(fileHash, filename, customerName, orderId, totalVnd, validRows.length, now);
+      return jsonRes({
+        status: "committed", message: "Đã nhập đơn hàng. Hóa đơn được lập sau khi xuất đủ hàng.",
+        order_id: orderId, customer_name: customerName, total_vnd: totalVnd, file_hash: fileHash, items: validRows,
+      }, 201);
     });
-
-    return jsonRes({
-      status: "committed", message: "Đã nhập đơn hàng. Hóa đơn được lập sau khi xuất đủ hàng.",
-      order_id: orderId, customer_name: customerName, total_vnd: totalVnd, file_hash: fileHash, items: validRows,
-    }, 201);
   }
 
   if (method === "GET" && pathStr === "/orders") {
@@ -1536,13 +1603,21 @@ export async function handleCashflowAndOpsRoute(req: Request, segments: string[]
     const docId = String(body.doc_id || (segments[2] === "approve" ? segments[1] : "")).trim();
     const supplier = String(body.supplier_name || "").trim();
     const invNo = String(body.invoice_no || "").trim().toUpperCase();
-    const dueOn = String(body.due_on || "").trim().slice(0, 10);
-    const totalVnd = Math.round(Number(body.total_vnd || 0));
-    if (!docId || !supplier || !invNo || !dueOn || totalVnd <= 0) {
-      return jsonRes({ detail: "Thiếu thông tin chứng từ bắt buộc để duyệt công nợ." }, 422);
+    const dueOn = typeof body.due_on === "string" ? body.due_on.trim().slice(0, 10) : "";
+    const totalVnd = body.total_vnd;
+    if (
+      !docId ||
+      !supplier ||
+      !invNo ||
+      !dueOn ||
+      typeof totalVnd !== "number" ||
+      !Number.isSafeInteger(totalVnd) ||
+      totalVnd <= 0
+    ) {
+      return jsonRes({ detail: "Thiếu hoặc sai thông tin chứng từ (tổng tiền phải là số nguyên dương)." }, 422);
     }
 
-    if (!validDate(dueOn) || !Number.isSafeInteger(totalVnd)) {
+    if (!validDate(dueOn)) {
       return jsonRes({ detail: "Hạn trả và tổng tiền phải hợp lệ." }, 422);
     }
 
@@ -1581,7 +1656,7 @@ export async function handleCashflowAndOpsRoute(req: Request, segments: string[]
   }
 
   if (method === "GET" && ["/reports/operations", "/reports/operations.xlsx"].includes(pathStr)) {
-    const asOf = url.searchParams.get("as_of") || "2026-12-10";
+    const asOf = url.searchParams.get("as_of") || demoDay();
     if (!validDate(asOf)) return jsonRes({ detail: "Ngày báo cáo không hợp lệ." }, 422);
     const cf = computeCashflowSnapshot(asOf);
     const receivable = cf.invoices.reduce((sum, item) => sum + Math.max(0, item.total_vnd - item.received_vnd), 0);

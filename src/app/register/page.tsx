@@ -36,6 +36,7 @@ export default function RegisterPage() {
 
   const [submitting, setSubmitting] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [pendingMessage, setPendingMessage] = useState("");
 
   useEffect(() => {
     let alive = true;
@@ -103,8 +104,15 @@ export default function RegisterPage() {
         email: email.trim(),
         password,
       });
+      if (res.pending_approval || !res.authenticated) {
+        setPendingMessage(
+          res.message || "Tài khoản của bạn đã được tạo và đang chờ quản trị viên phê duyệt trước khi đăng nhập.",
+        );
+        notify("info", "Tài khoản đang chờ phê duyệt", "Quản trị viên sẽ kích hoạt quyền truy cập cho bạn.");
+        return;
+      }
       notify("success", `Tạo tài khoản thành công`, `Chào mừng ${res.user.full_name} đến với CashFlow Guard AI.`);
-      router.replace("/dashboard");
+      router.replace("/dashboard?welcome=1");
     } catch (err) {
       setFormError((err as Error).message);
     } finally {
@@ -158,6 +166,18 @@ export default function RegisterPage() {
           </Alert>
         )}
 
+        {pendingMessage ? (
+          <div className="space-y-5">
+            <Alert tone="info" title="Tài khoản đang chờ phê duyệt">
+              {pendingMessage}
+            </Alert>
+            <Link href="/login" className="block">
+              <Button variant="primary" size="lg" fullWidth>
+                Quay lại trang Đăng nhập
+              </Button>
+            </Link>
+          </div>
+        ) : (
         <form onSubmit={handleSubmit} noValidate className="space-y-4">
           <Input
             label="Họ và tên"
@@ -225,6 +245,7 @@ export default function RegisterPage() {
             Tạo tài khoản
           </Button>
         </form>
+        )}
 
         <div className="relative my-6 flex items-center justify-center">
           <div className="w-full border-t border-[#EAECF0]" />

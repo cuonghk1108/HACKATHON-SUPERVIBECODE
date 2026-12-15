@@ -65,9 +65,10 @@ router = APIRouter(prefix="/api/superadmin", tags=["Super Admin Control Center"]
 
 
 def _client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()[:64]
+    if os.getenv("TRUST_PROXY", "false").strip().lower() in ("true", "1"):
+        forwarded = request.headers.get("x-forwarded-for")
+        if forwarded:
+            return forwarded.split(",")[0].strip()[:64]
     return (request.client.host if request.client else "unknown")[:64]
 
 

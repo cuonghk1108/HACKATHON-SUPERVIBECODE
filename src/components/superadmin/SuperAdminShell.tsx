@@ -134,6 +134,20 @@ export function SuperAdminShell({
     };
   }, [router]);
 
+  useEffect(() => {
+    if (!mobileOpen) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setMobileOpen(false);
+    }
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [mobileOpen]);
+
   async function handleLogout() {
     setLoggingOut(true);
     try {
@@ -290,7 +304,12 @@ export function SuperAdminShell({
 
       {/* Mobile Drawer */}
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Thanh điều hướng Super Admin"
+          className="fixed inset-0 z-50 flex lg:hidden"
+        >
           <div
             aria-hidden="true"
             onClick={() => setMobileOpen(false)}
